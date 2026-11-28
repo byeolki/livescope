@@ -126,6 +126,7 @@ def run_parity(set_dir: Path, classifier: torch.nn.Module, owner_photos: list[Pa
         "tail_disagreements_not_near_tie": unexplained,
         "rows": rows,
     }
+    summary["compute_plan"] = compute_plan_summary(set_dir)
     if measure_latency:
         enc_feed = {"image": to_pil(images[0])}
         z = models[ENCODER_NAME].predict(enc_feed)["z"]
@@ -139,6 +140,18 @@ def run_parity(set_dir: Path, classifier: torch.nn.Module, owner_photos: list[Pa
     return summary
 
 
+def compute_plan_summary(set_dir: Path) -> dict:
+    from livescope_ml.export.compute_plan import ane_preferred_share, int_concat_ops, op_placements
+
+    out = {}
+    for name in (ENCODER_NAME, TOPK_NAME, TAIL_NAME):
+        placements = op_placements(set_dir / f"{name}.mlpackage", COMPUTE_UNITS[name])
+        out[name] = {"ops": len(placements), "ane_preferred_share": ane_preferred_share(placements),
+                     "gpu_ops": sum(p.preferred == "GPU" for p in placements),
+                     "int_concat_ops": int_concat_ops(set_dir / f"{name}.mlpackage")}
+    return out
+
+
 def parity_passes(summary: dict) -> list[str]:
     """Gate failures (empty = pass): cosine >= 0.99 mean, top-10 overlap >= 0.8, tail rows agree except near-ties."""
     failures = []
@@ -148,4 +161,12 @@ def parity_passes(summary: dict) -> list[str]:
         failures.append(f"top-10 overlap {summary['top10_overlap_mean']:.3f} < 0.8")
     if summary["tail_disagreements_not_near_tie"]:
         failures.append(f"tail top-1 disagreements: {summary['tail_disagreements_not_near_tie']}")
+    plan = summary.get("compute_plan", {})
+    if plan:
+        if plan[ENCODER_NAME]["ane_preferred_share"] < 0.95:
+            failures.append(f"encoder ANE share {plan[ENCODER_NAME]['ane_preferred_share']:.3f} < 0.95")
+        if plan[TOPK_NAME]["gpu_ops"]:
+            failures.append("top-k model has GPU ops")
+        if any(v["int_concat_ops"] for v in plan.values()):
+            failures.append("an exported graph concatenates integer tensors")
     return failures

@@ -39,8 +39,15 @@ class AppViewDataset(Dataset):
         return to_tensor01(app_view(self.images[index].open(), self.size)), index
 
 
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
+
+
 def folder_images(folder: Path) -> list[ExampleImage]:
-    return [ExampleImage(p.stem, lambda p=p: Image.open(p).convert("RGB")) for p in sorted(folder.glob("*.jpg"))]
+    """Every .jpg/.jpeg/.png in a folder, upright per EXIF orientation (phone photos)."""
+    from PIL import ImageOps
+
+    paths = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
+    return [ExampleImage(p.stem, lambda p=p: ImageOps.exif_transpose(Image.open(p)).convert("RGB")) for p in paths]
 
 
 class StatsAccumulator:

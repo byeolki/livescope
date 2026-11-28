@@ -49,3 +49,13 @@ def test_export_trained_run(coco_root, tmp_path, classifier):
         meta = ct.models.MLModel(str(out / f"{name}.mlpackage"), skip_model_load=True).user_defined_metadata
         assert meta["livescope.sae_id"] == sid
     assert (out / "sae.safetensors").exists()
+
+
+def test_extract_from_image_folder(coco_root, tmp_path, classifier):
+    import numpy as np
+
+    out = tmp_path / "oi.npy"
+    assert main(["extract", "--images", str(coco_root / "unlabeled2017"), "--limit", "3", "--out", str(out),
+                 "--device", "cpu", "--workers", "0"]) == 0
+    assert np.load(out).shape == (3 * 256, 384)
+    assert main(["extract", "--coco", str(coco_root), "--images", str(coco_root), "--out", str(out)]) == 2

@@ -114,7 +114,7 @@ def add_stats_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
     p.add_argument("--split", default="stats", choices=("stats", "causal"))
     p.add_argument("--images", help="image folder")
-    p.add_argument("--out", required=True, help="output directory (or the subset CSV with --make-subset)")
+    p.add_argument("--out", help="output directory (or the subset CSV with --make-subset)")
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
     p.add_argument("--workers", type=int, default=16)
@@ -124,6 +124,9 @@ def add_stats_args(p: argparse.ArgumentParser) -> None:
 def run_stats(args: argparse.Namespace) -> int:
     from livescope_ml.data import openimages
 
+    if (args.make_subset or not args.download) and not args.out:
+        print("livescope stats: --out is required", file=sys.stderr)
+        return 2
     if args.make_subset:
         subset = openimages.seeded_subset(openimages.read_image_info(Path(args.make_subset)), seed=args.seed)
         openimages.write_subset_csv(subset, Path(args.out))
@@ -402,20 +405,33 @@ def add_common_model_args(p: argparse.ArgumentParser) -> None:
 
 
 def add_extract_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--coco", required=True, help="COCO root holding train2017/ and unlabeled2017/")
-    p.add_argument("--out", required=True, help="output .npy for the held-out eval tokens (fp16)")
+    p.add_argument("--coco", help="COCO root; writes the held-out train2017 images' tokens")
+    p.add_argument("--images", help="instead of --coco: a folder of <id>.jpg (e.g. the Open Images subset)")
+    p.add_argument("--subset", help="with --images: Open Images subset CSV (its stats split is used)")
+    p.add_argument("--limit", type=int, default=2000, help="with --images: at most this many images (default 2000)")
+    p.add_argument("--out", required=True, help="output .npy for the eval tokens (fp16, all patches, app view)")
     add_common_model_args(p)
 
 
 def run_extract(args: argparse.Namespace) -> int:
     from livescope_ml.backbone import Backbone, load_classifier
     from livescope_ml.data.coco import list_coco
+    from livescope_ml.data.openimages import image_path, read_subset_csv
     from livescope_ml.extract import write_eval_set
 
-    listing = list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count)
+    if bool(args.coco) == bool(args.images):
+        print("livescope extract: pass exactly one of --coco or --images", file=sys.stderr)
+        return 2
+    if args.coco:
+        paths = list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count).held_out
+    elif args.subset:
+        records = read_subset_csv(Path(args.subset)).stats
+        paths = [p for p in (image_path(Path(args.images), r.image_id) for r in records) if p.exists()][: args.limit]
+    else:
+        paths = sorted(Path(args.images).glob("*.jpg"))[: args.limit]
     backbone = Backbone(load_classifier(), args.layer, args.input_size)
-    out = write_eval_set(backbone, listing.held_out, Path(args.out), _device(args.device), workers=args.workers)
-    print(f"wrote {out} ({len(listing.held_out)} images)")
+    out = write_eval_set(backbone, paths, Path(args.out), _device(args.device), workers=args.workers)
+    print(f"wrote {out} ({len(paths)} images)")
     return 0
 
 
