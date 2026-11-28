@@ -1,0 +1,68 @@
+import CoreGraphics
+import LiveScopeCore
+import LiveScopeRender
+import LiveScopeUI
+import SwiftUI
+import Testing
+
+/// S1 states in w1 scope, light and dark, through the offscreen frame renderer (07 section 1, SC10).
+/// References come from the iOS Simulator run; the macOS run renders them as a smoke check only, because
+/// text rasterises differently on the two platforms.
+@MainActor
+struct LiveScreenSnapshotTests {
+    static let referenceScale: CGFloat = 1
+    static let phoneInsets = EdgeInsets(top: 54, leading: 0, bottom: 34, trailing: 0)
+
+    static func screen(_ state: ScreenState, scene: FixtureScene, scale: CGFloat) throws -> some View {
+        let samplePhotos = [try scene.cameraImage(size: CGSize(width: 28, height: 28), spotlight: nil)]
+        let content = FixtureContent.content(
+            for: state, samplePhotos: samplePhotos, spotlightName: scene.displayName(scene.analysis.spotlightFeature), showsHUD: true)
+        let frame: FrameSurface = switch state {
+        case .liveCameraDenied, .liveCameraUnavailable, .liveModelError: .none
+        default: .rendered { size in
+            let renderer = try? OffscreenFrameRenderer(
+                pixelSize: CGSize(width: size.width * scale, height: size.height * scale), colorMap: Tokens.spotlightColorMap)
+            return try? renderer?.makeImage(FrameContent(pixelBuffer: scene.frame, spotlight: state == .liveLoadingModel ? nil : scene.spotlight))
+        }
+        }
+        return LiveScreen(content: content, frame: frame, insets: phoneInsets)
+    }
+
+    @Test(arguments: ScreenState.w1States.sorted { $0.rawValue < $1.rawValue })
+    func `S1 state matches its reference in light and dark`(state: ScreenState) throws {
+        let scene = try FixtureScene()
+        for scheme in [ColorScheme.light, .dark] {
+            let view = try Self.screen(state, scene: scene, scale: Self.referenceScale)
+            let image = try Snapshot.render(view, size: Snapshot.phoneSize, scheme: scheme, scale: Self.referenceScale)
+            #if os(iOS)
+            try Snapshot.assertMatches(image, named: state.snapshotFileName(isDark: scheme == .dark))
+            #else
+            #expect(image.width == Int(Snapshot.phoneSize.width * Self.referenceScale))
+            #endif
+            if Snapshot.isWritingShots {
+                #if os(iOS)
+                let device = "iphone"
+                #else
+                let device = "mac"
+                #endif
+                let still = try Snapshot.render(try Self.screen(state, scene: scene, scale: 2), size: Snapshot.phoneSize, scheme: scheme, scale: 2)
+                try Snapshot.writePNG(still, to: Snapshot.shotsDirectory.appending(path: "states/\(device)-\(state.snapshotFileName(isDark: scheme == .dark))"))
+            }
+        }
+    }
+
+    @Test func `every state outside the pending allowlist has light and dark references`() {
+        let missing = ScreenState.allCases
+            .filter { !ScreenState.pendingStates.contains($0) }
+            .flatMap { [$0.snapshotFileName(isDark: false), $0.snapshotFileName(isDark: true)] }
+            .filter { !FileManager.default.fileExists(atPath: Snapshot.referenceDirectory.appending(path: $0).path) }
+        #expect(missing.isEmpty, "missing references: \(missing)")
+    }
+
+    @Test func `pending states never have stale references`() {
+        let stale = ScreenState.pendingStates
+            .flatMap { [$0.snapshotFileName(isDark: false), $0.snapshotFileName(isDark: true)] }
+            .filter { FileManager.default.fileExists(atPath: Snapshot.referenceDirectory.appending(path: $0).path) }
+        #expect(stale.isEmpty, "remove \(stale) from pendingStates")
+    }
+}

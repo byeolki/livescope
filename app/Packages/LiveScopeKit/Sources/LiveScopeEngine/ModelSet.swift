@@ -1,0 +1,54 @@
+import CoreML
+import Foundation
+import LiveScopeCore
+
+/// The encoder, top-k and tail models of one validated artifact set, loaded with their contract compute units.
+public struct ModelSet: @unchecked Sendable {
+    // MLModel is thread-safe for predictions but not annotated Sendable; the set is immutable after loading.
+    public let encoder: MLModel
+    public let topk: MLModel
+    public let tail: MLModel
+    public let catalog: FeatureCatalog
+    public let contract: ValidatedContract
+
+    /// Loading steps shown by S1 `loadingModel` ("1 of 2: vision model").
+    public enum Step: Int, Sendable, CaseIterable {
+        case visionModel = 1
+        case catalog = 2
+    }
+
+    /// Loads and validates the three compiled models and the catalog.
+    /// - Parameter progress: called before each step starts.
+    /// - Throws: `ContractError` for contract violations, or the Core ML / file error that stopped loading.
+    public static func load(from urls: ModelURLs, progress: @Sendable (Step) -> Void = { _ in }) async throws -> ModelSet {
+        progress(.visionModel)
+        async let encoder = load(urls.encoder, role: .encoder)
+        async let topk = load(urls.topk, role: .topk)
+        async let tail = load(urls.tail, role: .tail)
+        let models = try await (encoder, topk, tail)
+        progress(.catalog)
+        let catalogData = try Data(contentsOf: urls.catalogDirectory.appending(path: "catalog.json"))
+        let catalog = try FeatureCatalog.decode(from: catalogData)
+        return try validate(encoder: models.0, topk: models.1, tail: models.2, catalog: catalog)
+    }
+
+    /// Validates already-loaded models against each other, the catalog and the contract interfaces.
+    public static func validate(encoder: MLModel, topk: MLModel, tail: MLModel, catalog: FeatureCatalog) throws(ContractError) -> ModelSet {
+        let contract = try ContractCheck.validate(
+            encoder: try ModelContract.metadata(of: encoder, role: .encoder),
+            topk: try ModelContract.metadata(of: topk, role: .topk),
+            tail: try ModelContract.metadata(of: tail, role: .tail),
+            catalog: catalog
+        )
+        for (model, role) in [(encoder, ModelRole.encoder), (topk, .topk), (tail, .tail)] {
+            try ModelContract.validateInterface(of: model, role: role, grid: contract.grid, layout: contract.layout)
+        }
+        return ModelSet(encoder: encoder, topk: topk, tail: tail, catalog: catalog, contract: contract)
+    }
+
+    static func load(_ url: URL, role: ModelRole) async throws -> MLModel {
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = ModelComputeUnits.units(for: role)
+        return try await MLModel.load(contentsOf: url, configuration: configuration)
+    }
+}
