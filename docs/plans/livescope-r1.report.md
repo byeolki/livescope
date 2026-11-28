@@ -218,7 +218,7 @@ Bulky intermediate data is in `ml/runs/` (gitignored, 4.0 GB): R1 and R2 outputs
 - **Contract 2 (RISK-18):** applied (see the section above). Overflow at the new slots is still unmeasured.
 - **SC9 fails for both layers** at the top-mass rule; options (a)-(c) are above. Owner or design decision.
 - **SC13 is below 0.85** for both layers (0.77 / 0.82). This is reported in the causal-credibility argument.
-- **w2 T2 grid samples not committed:** the plan asks for sample grids under `docs/plans/livescope-w2-ml.shots/`. Those grids are Open Images CC BY 2.0 crops, so committing them needs an attribution file. Samples are in `ml/runs/r1/grid-samples/`. Should I commit them with attributions?
+- **w2 T2 grid samples:** resolved by the conductor. Three grids are committed under `docs/plans/livescope-w2-ml.shots/`: the label grid, the outlined full-image grid and the numbered scoring grid of L11 feature 50, re-encoded as JPEG. `ATTRIBUTION.md` lists the author, author URL, original URL and CC BY 2.0 licence for all 32 photo uses, states the modifications, and quotes Google's no-warranty sentence. The scoring grid's image list was reproduced from the seeded trial and matched against the saved grid pixel by pixel. Everything else stays in `ml/runs/`.
 
 ## Pending owner actions
 
