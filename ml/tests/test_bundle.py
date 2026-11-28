@@ -132,3 +132,12 @@ def test_interim_bundle_from_stub_end_to_end(tmp_path, classifier):
     assert catalog["interim"] is True and catalog["thumbTiers"] == {"shown": 4, "other": 2}
     assert all(f["labelSource"] == "none" for f in catalog["features"])
     assert main(["bundle", "--check", str(out)]) == 0
+
+
+def test_rare_feature_frequency_never_rounds_to_dead(tmp_path, sae):
+    feats = features()
+    feats[7].frequency = 9.4e-8  # one patch in ~10M
+    write(tmp_path, sae, feats)
+    catalog = json.loads((tmp_path / "catalog.json").read_text())
+    assert catalog["features"][7]["frequency"] > 0
+    assert validate_bundle(tmp_path) == []

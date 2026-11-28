@@ -70,7 +70,8 @@ def write_bundle(out_dir: Path, header: CatalogHeader, features: list[FeatureEnt
         entries.append({
             "id": f.id, "group": f.group, "label": f.label, "labelSource": f.label_source,
             "labelShown": f.label_shown, "confidence": f.confidence, "consistency": f.consistency,
-            "frequency": round(float(f.frequency), 6), "scale": round(float(f.scale), 4), "dense": f.dense,
+            # Significant digits, not decimals: a rare feature must never round to 0 (which means dead).
+            "frequency": float(f"{f.frequency:.4g}"), "scale": float(f"{f.scale:.4g}"), "dense": f.dense,
             "thumbs": thumbs,
         })
     catalog = {
