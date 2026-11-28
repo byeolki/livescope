@@ -8,11 +8,11 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ## 2. Mechanism
 
-1. The head model returns the residual stream at layer 10 for all 261 tokens and the SAE activations `z` (per-patch top-k slots).
+1. The encoder returns the residual stream at layer 10 for all 261 tokens and the SAE activations (per-patch top-k slots after `LiveScopeTopK`).
 2. The SAE explains each patch token as `x_p = sum_f z_pf * d_f + mu + error_p`, where `d_f` is feature f's decoder direction in raw residual space (`decoder.f16`).
 3. Ablating feature f means subtracting exactly its contribution, leaving everything else, including the SAE's reconstruction error, untouched: `x'_p = x_p - z_pf * d_f` for every patch p. CLS and register tokens are not edited.
 4. The edited residual runs through the rest of the real network: blocks 11 and 12 (attention and MLP, so the edit can spread between patches and into CLS), the final norm and DINOv2's official ImageNet linear head.
-5. The readout is the classifier's probability distribution over 1,000 ImageNet classes, original versus ablated, computed live on the phone at 10 Hz.
+5. The readout is the classifier's probability distribution over 1,000 ImageNet classes, original versus ablated, computed live on the phone for every displayed frame (the batch-3 tail took 1.7 ms on the M4 Pro ANE in spike A).
 
 Keeping the reconstruction error is what makes this an intervention on one feature rather than a comparison between "the model" and "the SAE's approximation of the model". Without the edit, the tail reproduces the unmodified network's output exactly (up to fp16 error, checked in parity tests).
 
@@ -38,4 +38,4 @@ Exact objects and numbers are filled in after w2-ml's offline causal eval picks 
 - Ablating in a separate probe or a CLIP text similarity readout: the readout would be our own construction, which weakens the "the model uses it" claim (ADR-007).
 - Zeroing patches (occlusion): measures where information is, not which feature carries it.
 - Steering (adding a feature): more spectacular but needs a scale choice that is easy to tune into a misleading demo; it is on the cut list anyway.
-- Re-running the whole backbone with an edit at layer 10 on device: identical maths but twice the head cost; splitting the network at the read point makes the edit cost only the two tail blocks.
+- Re-running the whole backbone with an edit at layer 10 on device: identical maths but twice the encoder cost; splitting the network at the read point makes the edit cost only the two tail blocks.

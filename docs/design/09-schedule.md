@@ -21,7 +21,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 | 12/1 Tue | T5 train loop + resume | T4 engine + HUD on stub | |
 | 12/2 Wed | T6 eval, T7 export + parity, stub set | T5 Metal frame + spotlight; T6 sample photos | first device install (owner, 15 min) |
 | 12/3 Thu | T8 runbook; GPU rental R1 (owner approves): train 200M tokens | T7 snapshot infra, contract tests | owner starts R1 per runbook or approves the worker to |
-| 12/4 Fri | R1: eval, export real head/tail, stats pre-pass | swap in real head; device check | device check script: SC1/SC2 (owner, 15 min) |
+| 12/4 Fri | R1: eval, export real models (layer 10 and spare layer 11) | swap in real models; device check | device check script: SC1/SC2 (owner, 15 min) |
 | 12/5 Sat | buffer; w1 report | buffer; w1 report | M1 gate review; go/no-go per [10-risks.md](10-risks.md) |
 | 12/6-12/7 | w2-ml T1-T3 stats, crops, labeller | w2-app T1-T3 catalog, stabiliser, rail + Map | merge w1 |
 | 12/8 Tue | GPU rental R2: stats, labels, scoring, causal eval | T4-T5 inspector, level control | |
@@ -44,11 +44,11 @@ Buffers: half-days on 12/5 and 12/12, all of 12/17 for features, and 16 hours be
 
 | Rental | When | Work | Expected hours | Expected cost |
 |-|-|-|-|-|
-| R1 | 12/3-12/4 | download COCO + Open Images val, train, eval, export check | <= 10 h | <= $10 at ~$0.5-1.1/h (https://getdeploying.com/gpus/nvidia-rtx-5090) |
+| R1 | 12/3-12/4 | download COCO (~38 GB), train layer 10 and spare layer 11 (200M tokens each), eval, export check | <= 4 h (spike B: training 11-30 min per SAE; setup and download dominate) | <= $5 at ~$0.5-1.1/h (https://getdeploying.com/gpus/nvidia-rtx-5090) |
 | R2 | 12/8 | stats, crops, labelling, scoring, causal eval | <= 4 h | <= $5 |
-| R3 (contingency) | 12/13-12/14 | retrain at the fallback setting | <= 10 h | <= $10 |
+| R3 (contingency) | 12/13-12/14 | only if R1 and R2 have ended and a fallback needs a retrain or relabel | <= 4 h | <= $5 |
 
-Hours per step are refined from the spike B and C reports. The runbook ([ml/README.md] from w1-ml) has exact commands; the worker prepares it, the owner (or the worker, after the owner says go) starts the instance.
+Hours come from the spike B and C reports. Offer filter from spike B: >= 16 vCPUs, >= 64 GB RAM, >= 150 GB NVMe, >= 1 Gbps download. The runbook ([ml/README.md] from w1-ml) has exact commands; the worker prepares it, the owner (or the worker, after the owner says go) starts the instance.
 
 ## 4. Cut order
 
@@ -69,7 +69,7 @@ Never cut: live overlay with HUD, tap inspector, Matryoshka levels, causal ablat
 Numbered, each with the default the plan uses until answered:
 
 1. Deadline and rules: the only public page found (https://www.startupgrantsindia.com/arbiter-hacks-v1) lists 14 Sep - 15 Nov 2026 and no judging weights, while CLAUDE.md says 2026-12-21 14:00 KST with 35/25/25/15. Default: the repo's date and weights, as the owner stated them.
-2. Approve GPU rentals R1 and R2 (and R3 only if a fallback trigger fires), up to $25 in total. Default: ask at each rental; nothing starts without a yes.
+2. Approve GPU rentals R1 and R2 (and R3 only if a fallback trigger fires), up to $15 in total. Default: ask at each rental; nothing starts without a yes.
 3. Mac app distribution: Developer ID signing and notarisation with the owner's Apple Developer account, or an unsigned zip with "right-click, Open" instructions. Default: notarised if the account exists.
 4. Publish the release set (models + catalog, ~100 MB) as a GitHub Release asset at M4. Default: yes, at M4.
 5. Make the repo public at submission. Default: yes, 12/20.

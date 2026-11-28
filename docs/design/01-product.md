@@ -10,7 +10,7 @@ Point an iPhone at anything and watch, live and on-device, which interpretable f
 
 | ID | Goal | Rubric line it serves |
 |-|-|-|
-| G1 | A real sparse autoencoder (SAE), trained by us, runs inside the camera loop on an iPhone 16 Pro at >= 20 fps with the backbone and SAE fused into one Core ML model. | Technical execution (35) |
+| G1 | A real sparse autoencoder (SAE), trained by us, runs inside the camera loop on an iPhone 16 Pro at >= 20 fps, with the backbone and SAE encoder fused into one Core ML model on the Neural Engine. | Technical execution (35) |
 | G2 | Every number shown in the app is computed on device from the current frame; nothing is precomputed per scene and nothing uses the network. | Technical execution, demo honesty |
 | G3 | Two things no public SAE viewer does live: Matryoshka zoom (the same patch explained at 512, 2048 and 8192 features) and a causal check (ablate a feature, the downstream classifier's answer changes, a matched random ablation does not). | Originality (25) |
 | G4 | Every screen has designed loading, empty, error and permission-denied states; the app feels like a finished instrument, not a debug view. | Completeness and polish (25) |
@@ -31,7 +31,7 @@ Week-1 gates are pass/fail; later criteria are targets checked in the verificati
 
 | ID | Criterion | Threshold | Where measured | Rubric |
 |-|-|-|-|-|
-| SC1 | Head model p50 latency on iPhone 16 Pro | <= 25 ms (target 15 ms) | in-app HUD, manual check | Technical |
+| SC1 | Model latency (encoder + top-k) p50 on iPhone 16 Pro | <= 25 ms (target 12 ms; 5.5 ms on M4 Pro in spike A) | in-app HUD, manual check | Technical |
 | SC2 | Full camera loop rate, live view, static scene | >= 20 fps; fallback below 15 fps | in-app HUD, manual check | Technical |
 | SC3 | Core ML fp16 vs PyTorch fp32 | patch cosine >= 0.99, top-10 overlap >= 80% | `ml` parity test | Technical |
 | SC4 | SAE quality on held-out tokens | explained variance >= 75% (full dictionary), dead < 10%, training <= 8 h on one RTX 5090 | `metrics.json` | Technical |
@@ -96,7 +96,7 @@ Layout (iPhone portrait): the analysed square camera frame fills the width, cent
 
 | State | Trigger | Shows | Next action offered |
 |-|-|-|-|
-| `loadingModel` | model or catalog still compiling/loading (first launch can take seconds) | camera preview without overlay, a line "Loading the model..." with a step count ("1 of 2: vision model", "2 of 2: feature catalog") | none (wait) |
+| `loadingModel` | models or catalog still compiling/loading (the first launch compiles for the Neural Engine, 10-15 s on a Mac in spike A) | camera preview without overlay, a line "Preparing the model for this phone..." with a step count ("1 of 2: vision model", "2 of 2: feature catalog") and, on first launch, "This happens once." [verify caching on device] | none (wait) |
 | `live` | normal | overlay, rail, HUD | tap image, rail chips, level, browse |
 | `frozen` | tap on image | analysed frame held, patch outline, S2 open | Resume |
 | `noFeatures` | rail empty for > 1 s (e.g. lens covered, very dark) | line "Nothing stands out here. Point the camera at objects or textures." | none |

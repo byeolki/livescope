@@ -30,18 +30,19 @@ sequenceDiagram
   participant VM as LiveViewModel (MainActor)
   participant R as FrameRenderer (main, MTKView)
   Cam->>Eng: FrameTicket via AsyncStream(.bufferingNewest(1))
-  Eng->>Eng: preprocess, head prediction, decode, stabilise
+  Eng->>Eng: preprocess, encoder (ANE), top-k (CPU), decode, stabilise
   Eng->>VM: EngineOutput via AsyncStream(.bufferingNewest(1))
   VM->>R: draw(frame, overlay)
-  VM-->>Cau: every 3rd output in causal mode
+  VM-->>Cau: every output while S5 is visible
   Cau->>VM: CausalReadout
 ```
 
 - One inference in flight. The camera stream buffers only the newest frame, so while the model runs, older frames are dropped (latest wins). The camera's own late-frame discarding covers the delegate queue.
-- `FeatureEngine` is an actor owning the head `MLModel`, the preprocessor pools, the `FeatureStabilizer` and `LatencyStats`. It calls the async `prediction(from:)` API and copies the outputs out of `MLMultiArray` into a `FeatureFrame` (Swift arrays, `Sendable`) before the next prediction can reuse buffers.
+- `FeatureEngine` is an actor owning the `LiveScopeEncoder` (`.cpuAndNeuralEngine`) and `LiveScopeTopK` (`.cpuOnly`) models, the preprocessor pools, the `FeatureStabilizer` and `LatencyStats`. Per frame it runs the encoder, passes the encoder's `z` `MLMultiArray` straight into the top-k model (never copied into Swift arrays), then copies the small outputs (indices with group offsets added, values, `featureMax`, optionally `residual`) into a `FeatureFrame` (Swift arrays, `Sendable`) before the next prediction can reuse buffers. Both calls use the async `prediction(from:)` API.
+- Model loading: the bundle ships compiled `.mlmodelc`; the first load on a device compiles for the ANE (10-15 s on the M4 Pro in spike A; [verify] on device and whether later launches hit the cache). S1 `loadingModel` covers this with named steps, and loading starts at app launch, before the person presses Start.
 - `EngineOutput` carries the camera `CVPixelBuffer` that was analysed (for display), the `FeatureFrame`, the residual for causal mode (only when causal mode is on, to avoid copying 200 KB per frame otherwise), the stabilised state and per-stage timings. At most 2 camera buffers are retained by the app (one in flight, one displayed), well under the capture pool size.
 - `LiveViewModel` (`@Observable`, `@MainActor`) keeps only the latest output. SwiftUI-visible properties (rail, HUD) update at most 10 Hz (rail) and 2 Hz (HUD); the renderer is fed every output.
-- `CausalEngine` is a separate actor owning the tail model; it receives every 3rd output (10 Hz at 30 fps) while S5 is visible and skips if still busy.
+- `CausalEngine` is a separate actor owning the tail model; it receives every output while S5 is visible (tail at batch 3 took 1.7 ms on the M4 Pro ANE) and skips a frame if still busy.
 - Freeze (S2) cancels nothing: the VM stops forwarding new outputs to the screen, keeps the frozen output, and the engine pauses consuming frames (camera keeps running so resume is instant).
 - Thermal: `ThermalMonitor` observes `ProcessInfo.thermalStateDidChangeNotification`. `.serious`: the engine processes every second frame (15 fps target) and S1 shows `thermalReduced`. `.critical`: inference pauses (`thermalPaused`). Back to `.fair` or `.nominal`: full rate.
 - Background: on scene phase `.background` the session stops; on return it restarts and the engine resets the stabiliser.
@@ -103,8 +104,8 @@ Level `m` in {512, 2048, 8192}. The contract reserves fixed slot ranges per grou
 
 ## 8. Causal view runtime
 
-Mechanism and rationale are in [06-causal-demo.md](06-causal-demo.md). Runtime steps per readout (10 Hz):
-1. Take the head output's `residual` [261, 384] and the `FeatureFrame`.
+Mechanism and rationale are in [06-causal-demo.md](06-causal-demo.md). Runtime steps per readout (every frame while S5 is visible):
+1. Take the encoder's `residual` [261, 384] and the `FeatureFrame`.
 2. Build three residuals: original; ablated (for every patch where feature `f` has a slot value `a > 0`, `x_p <- x_p - a * d_f`); control (same with the matched random feature `g`). Done on CPU with `vDSP` (at most 256 axpy operations of length 384 each).
 3. Run the tail model once with input `residual` [3, 261, 384] (fixed batch of 3), get `logits` [3, 1000].
 4. Softmax each row; publish `CausalReadout` (top-3 classes of the original with their probabilities in all three rows, plus each row's own top-1).
@@ -116,17 +117,19 @@ The control feature is re-picked at most every 2 s (so its row does not flicker)
 | Stage | Where | Budget | Notes |
 |-|-|-|-|
 | Crop + scale to 224 | CPU (vImage) | <= 1.5 ms | per frame |
-| Head model | ANE (CPU_AND_NE) | <= 25 ms p50 (gate SC1), target 15 ms | Mac M4 Pro spike number in [docs/research/spike-coreml-export.md](../research/spike-coreml-export.md) |
+| Encoder | ANE (`.cpuAndNeuralEngine`) | target <= 10 ms | 4.3 ms p50 on M4 Pro (spike A) |
+| `z` handoff + top-k | CPU (`.cpuOnly`) | target <= 3 ms | 1.2 ms on M4 Pro (spike A) |
+| Encoder + top-k together | | <= 25 ms p50 (gate SC1), target <= 12 ms | 5.5 ms p50 / 6.0 ms p95 on M4 Pro (spike A); device needs manual check |
 | Decode outputs + stabiliser | CPU | <= 1.0 ms | 256x32 slots |
 | Render frame + overlay | GPU | <= 2 ms | one pass |
 | SwiftUI updates | main | <= 2 ms each, at <= 10 Hz | rail diffing |
-| Causal edit | CPU | <= 0.5 ms, 10 Hz | vDSP |
-| Tail model, batch 3 | ANE | <= 10 ms, 10 Hz [verify on device] | only in S5 |
+| Causal edit | CPU | <= 0.5 ms per frame | vDSP |
+| Tail model, batch 3 | ANE (`.cpuAndNeuralEngine`) | <= 5 ms per frame [verify on device] | 1.7 ms on M4 Pro (spike A); only in S5 |
 | Camera to display latency | end to end | <= 60 ms | measured with frame timestamps |
 
-The HUD shows fps (displayed outputs per second over the last 2 s), head p50/p95 over the last 120 predictions, and thermal state. `LatencyStats` keeps a ring buffer and computes percentiles by sorting a copy (120 values, negligible).
+The HUD shows fps (displayed outputs per second over the last 2 s), model p50/p95 (encoder + top-k) over the last 120 frames, and thermal state. `LatencyStats` keeps a ring buffer and computes percentiles by sorting a copy (120 values, negligible).
 
-Fallback triggers (from [10-risks.md](10-risks.md)): if the head p50 exceeds 25 ms on device, first switch compute units (`.all`), then reduce the read layer to 9, then the input to 196x196 (14x14 patches); if the loop is below 15 fps after that, process every second frame and keep display at camera rate.
+Fallback triggers (from [10-risks.md](10-risks.md) R1, R2): if encoder + top-k p50 exceeds 25 ms on device, first run the encoder on `.all` (never the top-k model), then reduce the read layer to 9, then the input to 196x196 (14x14 patches); if the loop is below 15 fps after that, process every second frame and keep display at camera rate. If the top-k step alone exceeds 4 ms, replace it with Swift top-k (contract section 2.2). Spike A measured 308x308 input at 11.3 ms on the M4 Pro; a 308 option is only considered after the device check, and only if 224 leaves > 2x headroom.
 
 ## 10. macOS webcam target
 

@@ -4,7 +4,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 | Item | Used for | Licence | Obligation | Source |
 |-|-|-|-|-|
-| DINOv2 code and `dinov2_vits14_reg` weights | backbone (head and tail models) | Apache-2.0 | keep licence and notice in README and About; state that the model was converted and truncated | https://github.com/facebookresearch/dinov2 |
+| DINOv2 code and `dinov2_vits14_reg` weights | backbone (encoder and tail models) | Apache-2.0 | keep licence and notice in README and About; state that the model was converted and truncated | https://github.com/facebookresearch/dinov2 |
 | DINOv2 ImageNet linear head (`layers=1`) | causal readout | Apache-2.0 | as above | https://raw.githubusercontent.com/facebookresearch/dinov2/main/dinov2/hub/classifiers.py |
 | ImageNet-1k class names | readout labels in `classes.json` | class list only, no images | cite ImageNet | https://www.image-net.org/ |
 | COCO 2017 images (train, unlabeled) | SAE training activations only; never redistributed | Flickr licences per image under the COCO terms of use; annotations (unused) CC BY 4.0 | cite COCO in README | https://cocodataset.org/#termsofuse [verify page] |

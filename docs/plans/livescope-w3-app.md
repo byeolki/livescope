@@ -19,7 +19,7 @@ The causal view live on device, the macOS webcam app, intro, settings and about,
 - Touches: `app/**`, `docs/plans/livescope-w3-app.report.md`, `docs/plans/livescope-w3-app.shots/`.
 
 ## Tasks
-1. [ ] T1 `Ablation` + control picker + `CausalEngine` (tail batch 3 at 10 Hz). Acceptance: `AblationTests`; on the sample-photo fixture, original-row probabilities match w3-ml T3's readout within 0.02.
+1. [ ] T1 `Ablation` + control picker + `CausalEngine` (tail batch 3 on every frame while S5 is visible, skipping when busy). Acceptance: `AblationTests`; on the sample-photo fixture, original-row probabilities match w3-ml T3's readout within 0.02.
 2. [ ] T2 S5 causal view with `default`, `inactive`, `computing`, `tailError`, hold-to-compare. Acceptance: snapshots per state, light and dark.
 3. [ ] T3 `LiveScopeMac` target: window layout, Settings scene, camera discovery and picker, mirroring, sandbox entitlements (camera, user-selected read-only files, no network). Acceptance: `xcodebuild build` for macOS; macOS unit tests for mirrored `PatchGrid`; UI checks listed as needs manual check.
 4. [ ] T4 Mac still-image input (drag-and-drop, Open Image...). Acceptance: unit test of image loading into the engine path. (Cut item 1.)

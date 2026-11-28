@@ -16,13 +16,13 @@ flowchart LR
     ST --> CR[crops + thumbnails]
     CR --> LB[VLM labeler\n+ held-out detection scoring]
     LB --> RV[owner review\n50 random + 30 demo]
-    CK --> EXP[Core ML export\nhead + tail]
+    CK --> EXP[Core ML export\nencoder + top-k + tail]
     RV --> BUN[catalog bundle writer]
     CR --> BUN
     CK --> BUN
   end
   subgraph Artifacts["Release artifacts (not in git)"]
-    H[LiveScopeHead.mlpackage]
+    H[LiveScopeEncoder.mlpackage\nLiveScopeTopK.mlpackage]
     T[LiveScopeTail.mlpackage]
     C[FeatureCatalog/\ncatalog.json, thumbs.bin,\ndecoder.f16, classes.json,\nattributions.json]
   end
@@ -30,7 +30,7 @@ flowchart LR
   BUN --> C
   subgraph App["app/ (iOS + macOS)"]
     CAM[CaptureSource\ncamera or sample photo] --> PRE[Preprocessor\ncrop + scale 224]
-    PRE --> ENG[FeatureEngine actor\nhead model]
+    PRE --> ENG[FeatureEngine actor\nencoder ANE + top-k CPU]
     ENG --> STAB[FeatureStabilizer\nEMA + hysteresis]
     ENG --> CAU[CausalEngine actor\nablate + tail model]
     STAB --> VM[LiveViewModel\nMainActor]
@@ -90,7 +90,7 @@ Python 3.12, uv, PyTorch, coremltools. One CLI entry point `livescope` with subc
 | `label/score.py` | Held-out detection scoring with the same VLM, confidence, dense flags | crops, label/vlm |
 | `review.py` | Static HTML contact sheets for owner review and CSV import | crops |
 | `causal.py` | Offline causal evaluation (ablate vs matched random, SC9) | sae, backbone |
-| `export/coreml.py` | Build head and tail torch modules, convert, set metadata | backbone, sae |
+| `export/coreml.py` | Build encoder, top-k and tail torch modules, convert, set metadata, check compute plans | backbone, sae |
 | `export/parity.py` | PyTorch vs Core ML parity checks | export |
 | `bundle.py` | Write the catalog bundle (catalog.json, thumbs.bin, decoder.f16, classes, attributions), validate size budget | stats, label, sae |
 | `cli.py` | Subcommands: `extract`, `train`, `eval`, `stats`, `crops`, `label`, `score`, `review`, `causal`, `export`, `bundle`, `demo-image` | all |
@@ -114,7 +114,7 @@ Swift 6 language mode, strict concurrency, iOS 17.0+ and macOS 14.0+ (ADR-011). 
 | Module | Responsibility | Imports |
 |-|-|-|
 | `LiveScopeCore` | Pure value types and algorithms: `FeatureFrame` (decoded top-k), `PatchGrid` geometry and hit testing, `FeatureStabilizer`, `LatencyStats`, `FeatureCatalog` model and decoding, `Ablation` (residual edit maths), `LevelFilter`. No AVFoundation, no Core ML, no UI. | Foundation |
-| `LiveScopeEngine` | Core ML and capture: `ModelContract` validation, `FeatureEngine` actor (head), `CausalEngine` actor (tail), `Preprocessor` (vImage crop and scale into pooled pixel buffers), `CaptureSource` protocol with `CameraSource` and `SamplePhotoSource`, `ThermalMonitor`. | LiveScopeCore, CoreML, AVFoundation, Accelerate, CoreVideo |
+| `LiveScopeEngine` | Core ML and capture: `ModelContract` validation, `FeatureEngine` actor (encoder + top-k), `CausalEngine` actor (tail), `Preprocessor` (vImage crop and scale into pooled pixel buffers), `CaptureSource` protocol with `CameraSource` and `SamplePhotoSource`, `ThermalMonitor`. | LiveScopeCore, CoreML, AVFoundation, Accelerate, CoreVideo |
 | `LiveScopeRender` | Metal: `FrameRenderer` (camera texture via `CVMetalTextureCache`, heatmap and map overlays, colour maps), shaders. | LiveScopeCore, Metal, MetalKit |
 | `LiveScopeUI` | SwiftUI screens S0-S6, view models (`LiveViewModel` on `@MainActor`), design tokens, `MTKView` wrapper for iOS and macOS. | all of the above, SwiftUI |
 

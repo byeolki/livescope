@@ -31,7 +31,7 @@ Activations are produced on the fly on the GPU and never written to disk for the
 - Patch sampling: 128 of the 256 patch tokens per view, sampled uniformly without replacement (halves correlation between neighbouring tokens at the same cost).
 - Shuffle buffer: a GPU ring buffer of 4M tokens (~31k views, 3.1 GB fp16). Each training batch draws 4,096 tokens uniformly from it; the producer refills it so every token is used about once.
 - Normalisation (fitted once on 1M tokens before training, stored in the checkpoint): mean vector `mu` (384) and scalar `c = sqrt(384) / mean(||x - mu||)`, so the SAE sees `x_n = c * (x - mu)` with mean squared norm near 384. The export folds `mu` and `c` into the graph.
-- Data loading: 16 CPU worker processes decode JPEG and resize (pillow-simd or torchvision.io decode on CPU); the rented box must have >= 16 vCPUs [verify against spike B decode rate].
+- Data loading: 16 CPU worker processes decode JPEG and resize (pillow-simd or torchvision.io decode on CPU); the rented box must have >= 16 vCPUs, since spike B measured ~795 images/s per M4 Pro core and assumes ~250-400 per cloud vCPU [verify on the rented host in the first minutes].
 - Token budget: 200M training tokens (~6.5 epochs of 31M tokens) (ADR-006). The only documented DINOv2 SAE budget found is ~100M patch tokens (saev, https://arxiv.org/html/2502.06755v2); 200M gives margin for the larger dictionary at the same expansion.
 
 ## 4. SAE architecture
@@ -55,7 +55,8 @@ Matryoshka BatchTopK SAE (ADR-002).
 - Precision: bf16 autocast for the backbone forward, fp32 master weights and fp32 SAE matmuls with TF32 enabled.
 - Logging: every 500 steps append to `metrics.jsonl`: step, tokens, loss terms, normalised MSE per prefix, L0 total and per group, dead fraction total and per group, theta estimate, tokens/s, GPU memory.
 - Checkpointing: every 2,500 steps and at the end, keep the last 3. Resuming from the latest checkpoint restores model, optimiser, scheduler, RNG and loader position, so a preempted rental loses at most ~5 minutes.
-- Time budget: <= 8 h on one RTX 5090 (gate SC4); the spike estimate is in spike B.
+- Time budget: <= 8 h on one RTX 5090 (gate SC4). Spike B: ~57 MFLOP per token per step, so 200M tokens take an estimated 11-30 min including a 3-5x slack factor; extraction runs at an estimated 3k-6k images/s and is paced by JPEG decoding (~250-400 images/s per cloud vCPU), hence >= 16 vCPUs. Use exact `torch.topk` for BatchTopK on CUDA first and time it in the first 2 minutes [verify].
+- Spare SAE: the same config is also trained at layer 11 in R1 (ADR-020), exported and kept as the R5 fallback.
 
 ## 6. Metrics (gate SC4)
 
@@ -128,7 +129,7 @@ A release set lives in `artifacts/<sae-id>/` (not in git; `sae-id` = first 12 he
 |-|-|-|
 | `sae.safetensors`, `config.json` | `W_enc`, `b_enc`, `W_dec`, `b_dec`, `theta`, `norm_mu`, `norm_c`; config with d_in, d_sae, groups, k, layer, backbone id | ml only |
 | `metrics.json` | final eval metrics (section 6) and training summary | README, writeup |
-| `LiveScopeHead.mlpackage`, `LiveScopeTail.mlpackage` | Core ML, see [04-model-contract.md](04-model-contract.md) | app |
+| `LiveScopeEncoder.mlpackage`, `LiveScopeTopK.mlpackage`, `LiveScopeTail.mlpackage` | Core ML, see [04-model-contract.md](04-model-contract.md) | app |
 | `FeatureCatalog/` | catalog bundle, see [04-model-contract.md](04-model-contract.md) section 4 | app |
 | `causal.json`, `review score` output | SC9 and SC5/SC6 numbers | README, writeup |
 

@@ -7,7 +7,7 @@
 - Base: rebase on latest `main` before starting
 
 ## Goal
-A Python package that streams DINOv2-S/14-reg layer-10 patch activations, trains the Matryoshka BatchTopK SAE, evaluates it, and exports the contract-v1 head and tail Core ML models with passing parity tests; a stub release set for the app; a one-command vast.ai runbook; then the real training run (rental R1, owner approval) with SC4 measured.
+A Python package that streams DINOv2-S/14-reg layer-10 patch activations, trains the Matryoshka BatchTopK SAE, evaluates it, and exports the contract-v1 encoder, top-k and tail Core ML models with passing parity and compute-plan tests; a stub release set for the app; a one-command vast.ai runbook; then the real training run (rental R1, owner approval) with SC4 measured.
 
 ## Context
 - Decisions: [03-ml-pipeline.md](../design/03-ml-pipeline.md) sections 1-6 and 10, contract in [04-model-contract.md](../design/04-model-contract.md).
@@ -16,7 +16,7 @@ A Python package that streams DINOv2-S/14-reg layer-10 patch activations, trains
 - Weights download (~90 MB) is allowed once; cache under `ml/.cache/` (gitignored).
 
 ## Scope
-- In: `ml/` package scaffold, backbone, streaming, SAE, training, eval, export (head, tail, stub), parity and contract tests, runbook, R1 run and its metrics.
+- In: `ml/` package scaffold, backbone, streaming, SAE, training, eval, export (encoder, top-k, tail, stub), parity and contract tests, runbook, R1 run and its metrics.
 - Out: feature stats, crops, labelling, bundle with real labels (w2-ml); app code; repo-wide files.
 - Touches: `ml/**`, `docs/plans/livescope-w1-ml.report.md`.
 
@@ -27,9 +27,9 @@ A Python package that streams DINOv2-S/14-reg layer-10 patch activations, trains
 4. [ ] T4 `sae.py`: Matryoshka BatchTopK SAE per [03-ml-pipeline.md](../design/03-ml-pipeline.md) section 4 (encode, BatchTopK, inference threshold, prefix decode, decoder norm and gradient projection). Acceptance: `test_sae.py` (exactly B*k kept, unit-norm rows after a step, prefix decode shapes, L0 near k with the inference threshold on held-out synthetic data).
 5. [ ] T5 `train.py`: losses (Matryoshka + aux-k), Adam, schedule, clipping, dead tracking, `metrics.jsonl`, checkpoints with full resume. Acceptance: CPU smoke test on synthetic sparse data reaches EV_8192 >= 0.9 within 60 s; kill-and-resume test gives identical metrics for the next 10 steps.
 6. [ ] T6 `evaluate.py`: EV per prefix, L0 per group, dead and dense fractions, classifier agreement. Acceptance: unit tests on synthetic data with known answers; `livescope eval --help` matches the runbook.
-7. [ ] T7 `export/coreml.py`, `export/parity.py`: head and tail per contract v1 (names, shapes, dtypes, metadata, per-group slots), fp16, iOS 17 target; `export --stub` writes a full stub release set (random SAE, seeded, 8-feature catalog padded to 8,192, grey thumbnails). Acceptance: `test_contract.py` and `test_parity.py` on 8 images (4 photos generated locally + 4 noise): patch cosine mean >= 0.99, top-10 overlap >= 80%, tail top-1 agreement 8/8; stub set written to `artifacts/stub/` and its size recorded in the report.
+7. [ ] T7 `export/coreml.py`, `export/parity.py`: encoder, top-k and tail per contract v1 (names, shapes, dtypes, metadata, group-local `indices_g0/1/2`, no int concat in any graph), fp16, iOS 17 target; `MLComputePlan` check that >= 95% of encoder ops prefer the ANE; `export --stub` writes a full stub release set (random SAE, seeded, 8-feature catalog padded to 8,192, grey thumbnails). Acceptance: `test_contract.py` and `test_parity.py` on 8 images (4 photos generated locally + 4 noise): patch cosine mean >= 0.99, top-10 overlap >= 80%, tail top-1 agreement on all 24 rows (batch 3) except documented near-ties; Mac latency per model on its contract compute unit recorded (spike A baseline 5.5 ms encoder + top-k); stub set written to `artifacts/stub/` and its size recorded in the report.
 8. [ ] T8 `ml/README.md` runbook: rent (owner), setup, download COCO and Open Images val, train, eval, export, copy artefacts back, destroy instance; expected disk, time and cost per step from spike B. Acceptance: `test_cli_help.py` checks every command and flag in the runbook against `--help`.
-9. [ ] T9 R1 run (only after the owner approves the rental): train 200M tokens, eval, export the real head and tail, copy `artifacts/<sae-id>/` back to the Mac. Acceptance: `metrics.json` with EV_8192 >= 0.75, dead < 10%, wall time <= 8 h (gate SC4), or a fallback trigger from [10-risks.md](../design/10-risks.md) recorded with numbers; parity tests pass on the real models.
+9. [ ] T9 R1 run (only after the owner approves the rental; offer filter >= 16 vCPUs, >= 64 GB RAM, >= 150 GB NVMe): time exact CUDA BatchTopK and extraction img/s in the first minutes, train 200M tokens at layer 10 and the spare at layer 11 (ADR-020), eval both, export the real models for both, copy `artifacts/<sae-id>/` back to the Mac. Acceptance: `metrics.json` with EV_8192 >= 0.75, dead < 10%, wall time <= 8 h (gate SC4), or a fallback trigger from [10-risks.md](../design/10-risks.md) recorded with numbers; parity tests pass on the real models.
 
 ## Verification
 - `cd ml && uv run pytest -q`
@@ -37,5 +37,5 @@ A Python package that streams DINOv2-S/14-reg layer-10 patch activations, trains
 - R1 numbers: `artifacts/<sae-id>/metrics.json` summarised in the report.
 
 ## Open questions
-- Rental R1 needs the owner's approval (date 12/3 in the schedule; <= 10 h, <= $10).
+- Rental R1 needs the owner's approval (date 12/3 in the schedule; <= 4 h, <= $5).
 - Mac latency numbers are a proxy only; device latency is measured by w1-app (needs manual check).

@@ -20,10 +20,10 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 - 2026-11-28, tentative. Reason and rejected options in [03-ml-pipeline.md](03-ml-pipeline.md) section 2. ~~ImageNet-1k for training (11/28 design v0.1)~~ replaced 2026-11-28: gated, non-commercial research terms silent on derived artefacts, object-centred domain.
 
 ### ADR-005 Stream activations on the GPU instead of storing them
-- 2026-11-28, tentative. Reason: 200M tokens would need ~150 GB on disk; extraction costs about as much as the SAE step (spike B). A fixed 512k-token eval set is stored for reproducible metrics.
+- 2026-11-28, tentative. Reason: 200M tokens would need ~150 GB on disk, while the 5090 extracts an estimated 3k-6k images/s (spike B), so recomputing is cheaper than storing; the pace is set by JPEG decoding on >= 16 vCPUs. A fixed 512k-token eval set is stored for reproducible metrics. Spike B's option (a), storing 64 patches per image once for fast reruns, is allowed in the rental's NVMe if a retrain is needed.
 
 ### ADR-006 Token budget 200M
-- 2026-11-28, tentative. Reason: 2x the only documented DINOv2 SAE budget (~100M, saev); fits the 8 h gate per spike B. Revisit after R1 metrics.
+- 2026-11-28, tentative. Reason: 2x the only documented DINOv2 SAE budget (~100M, saev). Spike B puts 200M tokens at 11-30 min on a 5090 including slack, so the budget is limited by data diversity, not GPU time; up to 500M is the R4 fallback inside the same rental.
 
 ### ADR-007 Causal readout: DINOv2's own ImageNet linear head after the remaining blocks
 - 2026-11-28, tentative. Reason: the readout must be computation we did not fit to our features; see [06-causal-demo.md](06-causal-demo.md).
@@ -38,7 +38,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 - 2026-11-28, tentative. Reason: input is concat(CLS, mean patch) of the final layer only, so the tail needs just the residual; the 4-layer head also reads block 8 and 9 CLS tokens (https://raw.githubusercontent.com/facebookresearch/dinov2/main/dinov2/hub/classifiers.py).
 
 ### ADR-011 Minimum OS: iOS 17 / macOS 14
-- 2026-11-28, tentative. Reason: `videoRotationAngle`, async Core ML prediction, Swift 6 toolchain; the owner's iPhone 16 Pro runs a current iOS anyway. Raise to iOS 18 / macOS 15 only if spike A shows the iOS 18 target is measurably faster (e.g. SDPA op), since that limits nobody who matters for the demo.
+- 2026-11-28, tentative. Reason: `videoRotationAngle`, async Core ML prediction, Swift 6 toolchain. Spike A: the iOS 18 target (fused attention op) made the tail ~10% faster (1.68 -> 1.52 ms) and left the encoder unchanged, so it is not worth raising the minimum OS.
 
 ### ADR-012 English-only UI
 - 2026-11-28, tentative. Reason: international judges; one language halves copy and snapshot work.
@@ -46,8 +46,8 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 ### ADR-013 No third-party Swift packages
 - 2026-11-28, tentative. Reason: new dependencies are on the escalate list, and everything needed (camera, Core ML, Metal, Accelerate, snapshot via `ImageRenderer`) is in the SDK.
 
-### ADR-014 Per-group top-k slots 8/8/16 in the head
-- 2026-11-28, tentative. Reason: the level filter becomes a slot range with no re-ranking, and coarse features cannot be crowded out of the output by fine ones; spike A measures the latency cost against a single top-32.
+### ADR-014 Per-group top-k slots 8/8/16
+- 2026-11-28, tentative. Reason: the level filter becomes a slot range with no re-ranking, and coarse features cannot be crowded out of the output by fine ones. Spike A: free in the split layout (CPU top-k 1.15 ms either way); on the ANE it would have cost +0.4 to +2.4 ms. Ids are emitted group-local per group (`indices_g0/1/2`) because an int concat in-graph moves the whole model off the ANE.
 
 ### ADR-015 Draw the analysed frame in Metal rather than use a preview layer
 - 2026-11-28, tentative. Reason: the overlay always matches the pixels it describes; costs display latency equal to inference time ([05-app-runtime.md](05-app-runtime.md) section 4).
@@ -57,3 +57,15 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ### ADR-017 Two standing workers by area, conductor owns repo-wide files
 - 2026-11-28, accepted (owner, CLAUDE.md d3bacc1).
+
+### ADR-018 Split the head: ANE encoder + CPU top-k model
+- 2026-11-28, tentative, from spike A. ~~One fused Core ML package with in-graph top-k (design v0.1)~~ replaced 2026-11-28.
+- Decision: `LiveScopeEncoder` (backbone to block 10 + SAE encoder, outputs `z`, `featureMax`, `residual`) on the ANE, then `LiveScopeTopK` (grouped top-k) on the CPU.
+- Reason: measured on the M4 Pro ANE, the fused head took 16.5 ms p50, of which top-k and the int32 index outputs took ~13 ms; the split pair took 5.5 ms p50 with identical outputs. The "too large per frame" worry about `z` (4 MB) applies to copying it into Swift, not to handing it between two Core ML models (~1 ms in spike A).
+- Rejected: fp16 feature ids (inexact above 2048); in-graph int concat (whole model leaves the ANE); Swift top-k (numpy reference 5.4 ms; kept as the R2 fallback).
+
+### ADR-019 Fixed compute units per model; no GPU for top-k
+- 2026-11-28, tentative, from spike A. Encoder and tail `.cpuAndNeuralEngine`, top-k `.cpuOnly`. Reason: on `.cpuAndGPU` a fused top-32 returned wrong top-k (overlap 0.51), and GPU timings swung 2-3x while the GPU was shared with the display.
+
+### ADR-020 Train a layer-11 SAE in R1 as a spare
+- 2026-11-28, tentative, from spike B. Reason: 200M tokens of SAE training is minutes of GPU time (11-30 min with a 3-5x slack factor), so a second SAE at layer 11 costs well under an hour of R1 and removes the R3 rental from the R5 fallback path. Layer 11 adds no device latency worth noting (spike A: ~0.3 ms per block).
