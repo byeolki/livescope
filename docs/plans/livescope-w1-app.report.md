@@ -1,9 +1,9 @@
 # LiveScope w1-app report
 
 - Plan: [livescope-w1-app.md](livescope-w1-app.md)
-- Branch: `work/app` (rebased on `origin/main` 652e31f), 11 local commits, not pushed
+- Branch: `work/app` (rebased on `origin/main` 020b5d5), local commits only, not pushed
 - Date: 2026-11-28
-- Status: **T1-T8 done; T9 scripts done.** Pending, all owner-side: device installs (12/2 stub, 12/5 real), the Mac webcam check, the signing xcconfig, the visual-direction pick (T7) and the sample photos.
+- Status: **T1-T8 done; T9 scripts done.** Visual direction A approved by the owner on 2026-11-29 (ADR-043). Pending, all owner-side: device installs (12/2 stub, 12/5 real), the Mac webcam check, the signing xcconfig and the sample photos.
 
 ## Summary
 
@@ -15,7 +15,7 @@
 | T4 capture + preprocessing | `Preprocessor`: vImage centre-square scale into a 3-buffer IOSurface pool, refusing a 4th buffer. `CameraSource`: iOS back wide 720p30 BGRA, rotation 90, stabilisation off, interruptions mapped to statuses. Mac: first `DiscoverySession` camera, mirrored display. Fixture residual check passes (below), and a channel-swap control fails it as it should. |
 | T5 engine + HUD | `FeatureEngine` actor: one inference in flight, newest frame wins, freeze, thermal gate. `ModelFrameAnalyser` passes the encoder's `z` `MLMultiArray` straight to top-k. Encoder `.cpuAndNeuralEngine`, top-k `.cpuOnly`. `ThermalPolicy`/`ThermalMonitor`. HUD line "30 fps · model 4.7 / 9.1 ms · nominal", throttled to 2 Hz. |
 | T6 rendering | `FrameRendering` protocol: `LiveFrameRenderer` (paused `MTKView`, `CVMetalTextureCache`) and `OffscreenFrameRenderer` (same shaders, returns `CGImage`). Square drawn aspect-fit, outside × 0.75, Spotlight from the exact column ÷ `scale`, OKLab colour-map LUT, alpha = strength × smoothstep(0.1, 0.4, v). Shaders compile at runtime, so the same source works under `swift test`, Xcode and both apps. |
-| T7 visual direction | Tokens in `LiveScopeUI/DesignTokens.swift`. Two directions (A "Instrument", recommended; B "Viewfinder"), each with S1 `live` and an S2 mock, at iPhone and Mac size, light and dark: 16 `ImageRenderer` stills plus a contact sheet and rationale in [livescope-w1-app.shots/visual-direction/](livescope-w1-app.shots/visual-direction/README.md). Mock rail and inspector live in the snapshot test target only; no w2 screen was built. |
+| T7 visual direction | Tokens in `LiveScopeUI/DesignTokens.swift`. Two directions were rendered (A "Instrument", B "Viewfinder"), each with S1 `live` and an S2 mock, at iPhone and Mac size, light and dark, as `ImageRenderer` stills. **The owner approved A on 2026-11-29 (ADR-043).** A's 8 stills, an A-only contact sheet and the rationale stay in [livescope-w1-app.shots/visual-direction/](livescope-w1-app.shots/visual-direction/README.md); B's stills were removed from the tree and are kept only in git history. Mock rail and inspector live in the snapshot test target only; no w2 screen was built. |
 | T8 states + snapshots | `SamplePhotoSource`; S1 `loadingModel`, `live`, `cameraDenied`, `cameraUnavailable`, `modelError`, `sampleMode` with 01 copy; `LiveViewModel` (models load at launch with named steps, raw preview until ready, Spotlight = highest `featureMax`); 12 references in `app/Packages/LiveScopeKit/Tests/__Snapshots__/` (iOS, 402x874 @1x); SC10 coverage test passes with the staged allowlist; `-livescopeState <state>` opens any w1 state with fixture data. Contact sheets and a headless simulator screenshot are in [livescope-w1-app.shots/](livescope-w1-app.shots/). |
 | T9 device/Mac support | `scripts/install-device.sh [--stub|--stub-196|<set>] [udid]` (needs the owner's team xcconfig; not run) and `scripts/build-mac.sh` (builds and prints the path, never launches; verified). Numbered owner script below. |
 
@@ -51,7 +51,7 @@
 5. **T8 screenshot**: the app was installed and launched with `-livescopeState sampleMode` inside a headless simulator (`simctl boot/install/launch/io screenshot/uninstall/shutdown`). Simulator.app was never opened, and the camera was never touched.
    - The first take was covered by a first-boot system notification; the second take is clean.
    - The simulator is shut down again (0 booted).
-6. **Shots size**: `docs/plans/livescope-w1-app.shots/` is 21 MB, mostly the 2x visual-direction PNGs of a noisy fixture frame. Snapshot references are kept at 1x (1.6 MB total). If git size matters, I can re-encode the review stills as JPEG.
+6. **Shots size** (resolved 2026-11-29): the visual-direction stills were PNG (13 MB). On the conductor's instruction, the unpushed branch history was rewritten so the T7 commit carries JPEG (quality 85, same pixel size) instead, and B's stills were then removed from the tree. The visual-direction folder is now 1.7 MB (the whole shots folder 9.9 MB, was 21 MB), and no visual-direction PNG remains in the branch history. `states/`, the S1 contact sheets and the simulator screenshot are still PNG (8.2 MB together). Snapshot references in `__Snapshots__/` stay PNG because they are test references.
 
 ## Tests
 
@@ -87,16 +87,15 @@ Owner-only, not run:
 ## Open questions
 
 1. 05 section 2: adopt high-quality resampling (deviation 1)? Recommended: yes.
-2. Visual direction: A "Instrument" or B "Viewfinder"? Recommended: A; the owner decides on 12/2. The w1 S1 states already use A's layout and the shared tokens.
+2. ~~Visual direction: A or B?~~ Resolved 2026-11-29: the owner approved A "Instrument" (ADR-043). The w1 S1 states already use A's layout and the shared tokens.
 3. Mac mirroring: every Mac camera is currently shown mirrored, including Continuity Camera, because AVFoundation reports no position on macOS. Is that acceptable for w1? Recommended: yes; revisit if the owner uses an iPhone as the webcam.
-4. Shots folder size (deviation 6): keep the PNGs or re-encode them as JPEG? Recommended: keep for the 12/2 review and re-encode afterwards.
+4. ~~Shots folder size~~ Resolved 2026-11-29: the visual-direction stills are JPEG in the branch history and B was removed from the tree (deviation 6).
 
 ## Pending owner actions
 
 - `app/Config/Signing.local.xcconfig` with `DEVELOPMENT_TEAM` (copy the `.example`).
 - Device installs and the script above on 12/2 (stub) and 12/5 (real).
 - The Mac webcam check (script step 4).
-- The visual-direction pick or corrections on 12/2 (T7 acceptance).
 - Sample photos (6-12, ADR-037/040) for `SamplePhotos/` and the named top-1 fixtures.
 
 ## House-style candidates

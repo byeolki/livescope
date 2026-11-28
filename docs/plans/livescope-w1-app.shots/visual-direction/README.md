@@ -1,12 +1,12 @@
 # Visual direction (w1-app T7, ADR-030)
 
-Two directions for the owner's 12/2 review. Every still is rendered by `ImageRenderer` in a unit test (no app launched): iPhone 402x874 pt from the iOS Simulator test run, Mac 430x900 pt from the macOS run, light and dark. The camera area is the real offscreen Metal renderer drawing the stub fixture frame with the exact Spotlight heatmap of the feature with the highest `featureMax` (stub SAE, so features and labels are random; "Feature #id" is the unlabelled fallback). `contact-sheet.jpg` puts all 16 side by side.
+**Approved: direction A "Instrument"** (owner, 2026-11-29; ADR-043). w2 screens use A's layout and the tokens below.
 
-| | A "Instrument" (recommended) | B "Viewfinder" |
-|-|-|-|
-| Layout | camera full-bleed on top, the 5-chip rail on a page panel below it | everything floats over the camera, rail chips as dark capsules |
-| Light / dark | rail panel and sheets follow the system | only sheets follow the system; live view is always dark |
-| Why | rail labels stay legible on any scene; light and dark both show (house-style 21); the camera keeps its full width | most camera-like and immersive, but chip text sits on the moving image and light mode barely shows |
+Every still is rendered by `ImageRenderer` in a unit test (no app launched): iPhone 402x874 pt from the iOS Simulator test run, Mac 430x900 pt from the macOS run, light and dark, saved as JPEG (quality 85). The camera area is the real offscreen Metal renderer drawing the stub fixture frame with the exact Spotlight heatmap of the feature with the highest `featureMax` (stub SAE, so features and labels are random; "Feature #id" is the unlabelled fallback). `contact-sheet.jpg` puts A's 8 stills side by side.
+
+A "Instrument": camera full-bleed on top, the 5-chip rail on a page panel below it; the rail panel and sheets follow the system appearance. Chosen because rail labels stay legible on any scene, light and dark both show (house-style 21), and the camera keeps its full width.
+
+The rejected alternative, B "Viewfinder" (everything floating over the camera, live view always dark), is kept only in git history: its stills were removed from the tree after the decision (see the commit that adds this approval note).
 
 Shared tokens (`app/Packages/LiveScopeKit/Sources/LiveScopeUI/DesignTokens.swift`):
 - Type: system font; title 20 semibold, headline/body 15, label 13 medium, caption 11 medium, numbers with monospaced digits.
