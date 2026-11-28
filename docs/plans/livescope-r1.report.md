@@ -180,9 +180,42 @@ Bulky intermediate data is in `ml/runs/` (gitignored, 4.0 GB): R1 and R2 outputs
 3. **Marker relabel pass:** an extra sentence on top of the verbatim prompt for the 14-18% of features whose first label described our red box.
 4. **Throughput was measured on the live run** (progress rate over the first ~1,200 prompts), not with a separate 500-feature probe.
 
+## Contract 2 (ADR-046, applied 2026-11-29 on the Mac, no rental)
+
+- **Code:** `CONTRACT_VERSION = 2` and `CONTRACT_SLOTS = (26, 15, 7)` now live only in `config.py`. The default `SAEConfig.slots`, the export metadata, the catalog writer, the catalog schema (`contract` const 2) and the tests all read them, so no literal 8/8/16 is left.
+- **Migration path:** `livescope export --contract-update SET` does three things:
+  - Rewrites the slot counts in the set's `config.json`. `sae_id` hashes only `sae.safetensors`, so it does not change.
+  - Re-exports `LiveScopeTopK`.
+  - Rewrites only `livescope.contract` and `livescope.slots` on the encoder and tail.
+
+  A test checks that the encoder and tail `weight.bin` hashes stay identical.
+- **Sets updated:**
+  - Stubs: `stub` and `stub-196`, fully re-exported (deterministic, same ids `4d22b7d5c7b5` and `8c89d4d8d646`).
+  - Real sets, through `--contract-update`: `0740cd2788a8` (L10) and `4addb00fe6ff` (L11).
+  - Rebuilt catalogs, all `contract: 2`, `slots: [26, 15, 7]`:
+    - stub `FeatureCatalog` and `FeatureCatalog-interim` (33.9 MB)
+    - L10 interim (36.1 MB) and labelled (43.3 MB)
+    - L11 interim (36.2 MB) and labelled (44.2 MB)
+- **Checks, all passing:**
+  - `test_contract.py`: stub 7/7; both real sets 6 passed, 1 skipped (the fixture frame exists only in stub sets).
+  - `export --parity` on all four sets: cos >= 0.9999, top-10 overlap 0.954-0.987, tail 24/24.
+  - Compute plan: encoder 99.3% ANE, top-k all CPU, no int concat.
+  - `bundle --check` on all 7 catalogs.
+  - Full suite: 114 passed, 2 skipped.
+- **Top-k Mac latency** (Python `predict()`, `.cpuOnly`, p50):
+
+  | Set | 8/8/16 | 26/15/7 |
+  |-|-|-|
+  | stub | 0.98 ms | 0.93 ms |
+  | L10 | 0.96 ms | 0.99 ms |
+  | L11 | 1.00 ms | 0.99 ms |
+
+  No measurable change. Encoder + top-k is now 5.0-5.5 ms p50. The device still needs a check.
+- **Overflow at 26/15/7: not recomputed.** The held-out activations (`heldout-L*.npy`) and the COCO and Open Images images stayed on the rental and were destroyed with it, and datasets are not downloaded to this Mac. The ADR-046 basis (p95 counts of 27/26, 15 and 7/8) predicts about 5% of patches above the G0 and G1 slots. It should be measured on the next rental, or on the Mac once the owner photos exist (`eval` on their tokens).
+
 ## Blocked / open questions
 
-- **Contract 2 (RISK-18):** proposed slots 26 / 15 / 7 (see above). This is the conductor's call before w2-app switches to the real catalog. The current exports and catalogs still use contract 1 (8 / 8 / 16).
+- **Contract 2 (RISK-18):** applied (see the section above). Overflow at the new slots is still unmeasured.
 - **SC9 fails for both layers** at the top-mass rule; options (a)-(c) are above. Owner or design decision.
 - **SC13 is below 0.85** for both layers (0.77 / 0.82). This is reported in the causal-credibility argument.
 - **w2 T2 grid samples not committed:** the plan asks for sample grids under `docs/plans/livescope-w2-ml.shots/`. Those grids are Open Images CC BY 2.0 crops, so committing them needs an attribution file. Samples are in `ml/runs/r1/grid-samples/`. Should I commit them with attributions?
