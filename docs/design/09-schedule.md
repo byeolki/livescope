@@ -44,15 +44,16 @@ Principle (ADR-023): every never-cut claim is first measured as soon as its inpu
 
 Buffers: half-days on 12/5 and 12/12, all of 12/17 for features, and 16 hours between the planned submission and the deadline.
 
-## 3. GPU rentals (each needs the owner's explicit approval; nothing paid starts without it)
+## 3. GPU rentals (owner-approved 2026-11-29 with a hard cap, ADR-044)
+
+Credit $8.29, auto top-up off, total spend cap $7.00 (credit never below $1.29). The conductor's watchdog enforces the cap (ADR-045).
 
 | Rental | When | Work | Expected hours | Expected cost |
 |-|-|-|-|-|
-| R1 | one continuous session 12/4 evening - 12/5, after the 12/2 SC1 device result and with all w1-ml tests passing | download COCO (~38 GB) and the 5,500-image Open Images subset; train layer 10 and the spare layer 11 (layers 9, 10 and 11, possibly at input 196, if SC1 failed; ADR-039), 200M tokens each; eval; subset stats and crops; SC9; SC12; copy back weights, JSON outputs, stats and crops. Export, parity, compute plan, review sheets and interim bundles run on the Mac afterwards (Core ML needs macOS) | <= 5 h (spike B: training 11-30 min per SAE; setup and downloads dominate) | <= $6 at ~$0.5-1.1/h (https://getdeploying.com/gpus/nvidia-rtx-5090) |
-| R2 | 12/8 | full Open Images val stats and crops, labels, scoring, SC9b for the chosen layer | <= 4 h | <= $5 |
-| R3 (contingency) | 12/13-12/14 | only if a fallback needs a retrain or relabel after R1 and R2 ended | <= 3 h | <= $4 |
+| R1+R2 (one session) | 2026-11-29, right after the week-1 merge | downloads (COCO ~38 GB, Open Images val, Qwen3-VL-8B 17.5 GB); train layers 10 and 11 (200M tokens each, from one shared extraction pass when possible); eval; stats and crops; SC9; SC12; then VLM labels and scoring for both layers if the projected spend allows, else for the layer the metrics favour; copy everything back; destroy | about 4-6 h | about $3-5, never above the cap |
+| R3 (contingency) | only on a fallback trigger, and only within the remaining cap | retrain or relabel | as remaining budget allows | <= cap minus spent |
 
-Total <= $15. Offer filter: >= 16 vCPUs (JPEG decode paces extraction, spike B), >= 64 GB RAM, >= 1 Gbps download, >= 150 GB NVMe. The disk figure is derived for this design: COCO zips 38 GB + extracted ~40 GB + Open Images subset ~2 GB (full val in R2 [verify size]) + an optional cached-activation set for reruns (241k images x 128 patches x 768 B, ~23 GB) + weights, checkpoints and environment ~20 GB, about 125 GB. Spike B's 250 GB was sized for ImageNet. The runbook (`ml/README.md`, w1-ml T10) has exact commands; the worker prepares it, the owner (or the worker, after the owner says go) starts the instance and destroys it at the end.
+The 12/2 device check still runs; if it fails SC1, the RISK-1 ladder applies (196 input first) and a retrain at 196 would need R3 within the remaining cap. The runbook (`ml/README.md`) has the exact commands.
 
 ## 4. Cut tiers
 
