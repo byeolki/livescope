@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from livescope_ml.backbone import N_PREFIX, Backbone, Stem, Tail, normalize, split_tokens
-from tests.conftest import generated_images
+from livescope_ml.synthetic import generated_images
 
 
 @pytest.mark.parametrize("size", [224, 196])

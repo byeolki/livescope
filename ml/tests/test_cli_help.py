@@ -18,3 +18,11 @@ def test_help_lists_every_subcommand(capsys):
 def test_w2_only_commands_exit_with_reason(name, capsys):
     assert main([name]) == 2
     assert "not implemented until w2" in capsys.readouterr().err
+
+
+def test_export_flags(capsys):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["export", "--help"])
+    out = capsys.readouterr().out
+    for flag in ("--stub", "--input-size", "--layer", "--out"):
+        assert flag in out
