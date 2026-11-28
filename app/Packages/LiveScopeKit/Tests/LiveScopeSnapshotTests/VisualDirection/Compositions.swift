@@ -2,21 +2,17 @@ import LiveScopeCore
 import LiveScopeUI
 import SwiftUI
 
-enum VisualDirection: String, CaseIterable {
-    /// A: camera full-bleed with chrome capsules; rail on the page panel below (light and dark differ).
-    case instrument = "A-instrument"
-    /// B: everything floats over the camera; only sheets follow light and dark.
-    case viewfinder = "B-viewfinder"
-}
-
 enum MockScreen: String, CaseIterable {
     case live = "S1-live"
     case inspector = "S2-mock"
 }
 
-/// A composed still: camera image from the offscreen renderer plus SwiftUI chrome.
+/// A composed still of the approved direction A "Instrument" (ADR-043): camera image from the offscreen
+/// renderer plus SwiftUI chrome, the rail on the page panel below the camera.
 struct ComposedStill: View {
-    let direction: VisualDirection
+    /// File-name prefix of the approved direction's stills.
+    static let directionName = "A-instrument"
+
     let screen: MockScreen
     let size: CGSize
     let insets: DeviceInsets
@@ -28,14 +24,9 @@ struct ComposedStill: View {
     static let railPanelPadding = Tokens.Space.s
 
     /// The camera area for a layout, in points; the renderer draws exactly this rectangle.
-    static func cameraArea(direction: VisualDirection, size: CGSize, insets: DeviceInsets) -> CGRect {
-        switch direction {
-        case .instrument:
-            let panel = Tokens.Rail.chipHeight + 2 * railPanelPadding + insets.bottom
-            return CGRect(x: 0, y: 0, width: size.width, height: size.height - panel)
-        case .viewfinder:
-            return CGRect(origin: .zero, size: size)
-        }
+    static func cameraArea(size: CGSize, insets: DeviceInsets) -> CGRect {
+        let panel = Tokens.Rail.chipHeight + 2 * railPanelPadding + insets.bottom
+        return CGRect(x: 0, y: 0, width: size.width, height: size.height - panel)
     }
 
     var body: some View {
@@ -52,10 +43,7 @@ struct ComposedStill: View {
             }
             .padding(.horizontal, Tokens.Space.m)
             .padding(.top, insets.top + Tokens.Space.xs)
-            switch direction {
-            case .instrument: instrumentRail
-            case .viewfinder: viewfinderRail
-            }
+            railPanel
             if screen == .inspector { sheet }
         }
         .frame(width: size.width, height: size.height)
@@ -65,12 +53,12 @@ struct ComposedStill: View {
     private var rail: some View {
         HStack(spacing: Tokens.Space.xs) {
             ForEach(scene.railItems()) { item in
-                MockRailChip(item: item, isSelected: item.slot == 0, style: direction == .instrument ? .panel : .overCamera)
+                MockRailChip(item: item, isSelected: item.slot == 0)
             }
         }
     }
 
-    private var instrumentRail: some View {
+    private var railPanel: some View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 0) {
@@ -79,13 +67,6 @@ struct ComposedStill: View {
                 Spacer().frame(height: insets.bottom)
             }
             .background(Palette.surface.resolve(scheme))
-        }
-    }
-
-    private var viewfinderRail: some View {
-        VStack {
-            Spacer()
-            rail.padding(.horizontal, Tokens.Space.s).padding(.bottom, insets.bottom + Tokens.Space.xs)
         }
     }
 

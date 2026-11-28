@@ -15,17 +15,16 @@ struct VisualDirectionStills {
     static let device = ("mac", Snapshot.macSize, DeviceInsets.mac)
     #endif
 
-    @Test(arguments: VisualDirection.allCases)
-    func `write composed stills`(direction: VisualDirection) throws {
+    @Test func `write composed stills`() throws {
         let scene = try FixtureScene()
         let (deviceName, size, insets) = Self.device
-        let area = ComposedStill.cameraArea(direction: direction, size: size, insets: insets)
+        let area = ComposedStill.cameraArea(size: size, insets: insets)
         for screen in MockScreen.allCases {
             let camera = try scene.cameraImage(size: area.size, spotlight: screen == .live ? scene.spotlight : scene.spotlight)
             for scheme in [ColorScheme.light, .dark] {
-                let still = ComposedStill(direction: direction, screen: screen, size: size, insets: insets, scene: scene, cameraImage: camera, cameraArea: area)
+                let still = ComposedStill(screen: screen, size: size, insets: insets, scene: scene, cameraImage: camera, cameraArea: area)
                 let image = try Snapshot.render(still, size: size, scheme: scheme)
-                let name = "\(direction.rawValue)-\(screen.rawValue)-\(deviceName)-\(scheme == .dark ? "dark" : "light").png"
+                let name = "\(ComposedStill.directionName)-\(screen.rawValue)-\(deviceName)-\(scheme == .dark ? "dark" : "light").png"
                 try Snapshot.writePNG(image, to: Snapshot.shotsDirectory.appending(path: "visual-direction/\(name)"))
             }
         }

@@ -71,11 +71,8 @@ struct Thumbnail: View {
 
 /// A rail chip: crop, label, live strength bar in the slot's Map colour; the selected chip adds a border.
 struct MockRailChip: View {
-    enum Style { case panel, overCamera }
-
     let item: MockRailItem
     var isSelected = false
-    var style: Style = .panel
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -86,13 +83,13 @@ struct MockRailChip: View {
                 .font(Tokens.TypeScale.caption)
                 .lineLimit(Tokens.Rail.labelLines)
                 .truncationMode(.tail)
-                .foregroundStyle(style == .panel ? Palette.primaryText.resolve(scheme) : Palette.overCameraText)
+                .foregroundStyle(Palette.primaryText.resolve(scheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(style == .panel ? Palette.hairline.resolve(scheme) : Color.white.opacity(0.2))
+                    Capsule().fill(Palette.hairline.resolve(scheme))
                     Capsule().fill(hue).frame(width: proxy.size.width * item.strength)
                 }
             }
@@ -102,7 +99,7 @@ struct MockRailChip: View {
         .frame(height: Tokens.Rail.chipHeight)
         .background(
             RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
-                .fill(style == .panel ? Palette.raised.resolve(scheme) : Palette.overCamera))
+                .fill(Palette.raised.resolve(scheme)))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
                 .strokeBorder(isSelected ? hue : .clear, lineWidth: Tokens.Rail.selectedBorder))
