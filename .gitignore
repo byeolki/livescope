@@ -20,3 +20,8 @@ checkpoints/
 *.safetensors
 *.pt
 *.npy
+artifacts/
+app/Artifacts/
+# Video projects
+node_modules/
+asset/*/out/
