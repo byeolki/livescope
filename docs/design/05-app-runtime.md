@@ -136,9 +136,10 @@ The ceilings below stay inside the SC2 gate of 20 fps (50 ms per frame) in both 
 | Render frame + overlay | GPU | 4 ms | 2 ms | one pass |
 | SwiftUI updates | main | 4 ms each | 2 ms, at <= 10 Hz | rail diffing |
 | Live view total | | 38 ms (26 fps) | 18.5 ms (54 fps) | sum of the rows above |
+| Control-candidate filter on `featureSum` / `featureCount` | CPU | 0.2 ms | 0.1 ms | vDSP over 2 x 8,192 values, at most every 2 s in live mode |
 | Causal edit | CPU | 1 ms | 0.5 ms | vDSP |
 | Tail model, batch 3 | ANE | 7 ms | 5 ms [verify on device] | 1.7 ms on M4 Pro for 2 blocks (L = 10, spike A); about 0.8 ms more (L = 9) or less (L = 11) per block at batch 3 |
-| S5 live total | | 46 ms (22 fps) | 24 ms (41 fps) | live total + edit + tail; the demo's most important screen |
+| S5 live total | | 46.2 ms (22 fps) | 24.1 ms (41 fps) | live total + filter + edit + tail; the demo's most important screen |
 | Camera to display latency | end to end | 80 ms | 60 ms | measured with frame timestamps |
 
 The HUD shows fps (displayed outputs per second over the last 2 s), model p50/p95 (encoder + top-k) over the last 120 frames, and thermal state. `LatencyStats` keeps a ring buffer and computes percentiles by sorting a copy (120 values, negligible).

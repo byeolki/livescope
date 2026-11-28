@@ -1,0 +1,68 @@
+{
+  "status": "done",
+  "summary": "Read-only check at origin/main f335b79 (clean, == local main). (1) All five round-2 majors are resolved in substance, not just referenced: control matching now has `featureSum`/`featureCount` float16 [1,8192] encoder outputs in contract v1 (04 §2.1 table lines 59-60, ADR-038, 04 §6 test_contract + ModelContractTests, 07 §2-§3, 05 §5/§8 line 118 'candidates filtered on these two outputs, only the winner's column is read'); week-1 ordering is fixed (ml T4 exports the stub set end of 11/30 before any training code; app T3 artefact packaging + test wiring is 11/30, 'finished when the stub lands', so the 12/2 device install has models; handoff is one absolute path, the main checkout's gitignored `artifacts/`, resolved identically from both worktrees via `git rev-parse --path-format=absolute --git-common-dir`, ADR-042, and `fetch-artifacts.sh --stub` defaults to it; the rejected throwaway-stub option survives only as a 'Rejected:' note in ADR-042); interim-catalog eligibility is explicit (04 §4 line 154 and 05 §5.1 line 69: with `interim: true` every non-dead, non-dense feature is eligible, 'Show unlabelled' forced on, 'Feature #id', HUD shows 'interim catalog'; FeatureStabilizerTests/CatalogTests cases in 07; 03 §10 line 139 uses the same eligibility at M1 and w2-ml T7 re-runs zoom-check on `labelShown`); named top-1 is satisfiable (ADR-040/041: committed `imagenet_synsets.tsv` generated from a public no-account TensorFlow URL with recorded SHA-256, `test_synsets.py`, plus 3-4 owner photos resized/EXIF-stripped in `ml/tests/fixtures/owner-photos/` with `expected.tsv`, and a visible skip reason until they exist); background safety and test wiring are specified (ADR-042: `LiveScopeKitTests`/`LiveScopeSnapshotTests` are host-less logic targets with no TEST_HOST, models loaded from `app/Artifacts/` via a build-time path and `MLModel.compileModel(at:)`, skip message when `fetch-artifacts.sh --stub` has not run, `.mlmodelc` presence moved to the post-build `app/scripts/check-app-bundle.sh`, Mac stills from `ImageRenderer` at 430x900 in a unit test, and the owner Mac-launch step added as w1-app T9). (2) Gate check passes: both plans match design v1.2-draft on contract v1 outputs, the artifacts/stub handoff and the 09 §2 day plan (11/29 scaffolds, 11/30 stub + app wiring, 12/1 colour probe, 12/2 eval/parity + renderer + visual direction + device install, 12/3 T9a/T8, 12/4 T9b/T10, R1 12/4 evening-12/5). T1-T10 (ml) and T1-T9 (app) need no GPU; the only GPU item, T11/R1, is explicitly gated on the owner's approval and the 12/2 SC1 result, with export/parity/compute-plan moved to the Mac afterwards. Touches are disjoint (`ml/**` + write-only gitignored shared `artifacts/**` vs `app/**`, plus each plan's own report and shots folder). Verification commands are background-safe: ml is `uv run pytest -q` and CLI exports; app is host-less `swift test`, `xcodebuild test` on a simulator destination, `xcodebuild build` for both targets, `check-app-bundle.sh`, with an explicit 'never open Simulator.app, boot headless with simctl only for the screenshot and shut it down' rule and `xcrun simctl io booted screenshot` for the one still. Nothing launches an app window or triggers a camera prompt; the iOS/Mac launches are owner manual steps. Implementation can start.",
+  "branch": "main",
+  "commits": [],
+  "tests": [
+    {
+      "name": "Repo state matches origin/main",
+      "command": "git fetch origin; git status --porcelain; git rev-parse HEAD origin/main",
+      "result": "passed",
+      "details": "Working tree clean; HEAD == origin/main == f335b79676b2d4ca5073cfe86c79bf485fb800d8."
+    },
+    {
+      "name": "Contract v1 exposes featureSum/featureCount end to end",
+      "command": "grep -rn 'featureSum\\|featureCount' docs/",
+      "result": "passed",
+      "details": "Present in 04 §2.1 (lines 59-60), 04 §2.3 (line 90), 04 §6 (both ml and app test lists), 05 §5/§8 (line 118), 07 §2-§3 (lines 52, 55, 73), ADR-038, w1-ml T4 and Scope, w1-app T3 acceptance."
+    },
+    {
+      "name": "No stale task ids or gated synset source remain",
+      "command": "grep -rn 'w1-ml T7\\|w1-app T8\\|LOC_synset_mapping\\|throwaway' docs/ (excluding docs/reviews)",
+      "result": "passed",
+      "details": "No stale 'w1-ml T7 export' / 'w1-app T8 packaging' references; LOC_synset_mapping appears only struck through in ADR-041 with the replacement URL and hash; 'throwaway stub' appears only as a Rejected option in ADR-042."
+    },
+    {
+      "name": "Plan verification commands actually executed",
+      "command": "cd ml && uv run pytest -q; cd app && xcodegen generate && xcodebuild test ...",
+      "result": "skipped",
+      "details": "Document-only check as instructed (read-only, no edits, no builds). ml/ and app/ do not exist yet, so no code-level verification was possible."
+    }
+  ],
+  "reviewFindings": [
+    {
+      "severity": "minor",
+      "file": "docs/design/09-schedule.md",
+      "finding": "Day-plan row 12/4 lists 'T9 check scripts' for livescope-app, while w1-app T9 is dated '(12/2 stub, 12/5 real)' and the 12/2 owner column already has the stub device install. The numbered check script for the 12/2 install should sit on 12/2 (the Debug build itself is ready from T3-T6). Not a blocker: the owner can install the 12/2 build and report SC1 from the HUD without the full script."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/05-app-runtime.md",
+      "finding": "The control-candidate vDSP filter over the two 8,192-value outputs is costed inline in §8 ('< 0.1 ms') but has no row in the §9 budget table; it is implicitly inside the 2 ms 'Column reads + decode + stabiliser' row. Harmless, but the §9 sums do not show it."
+    },
+    {
+      "severity": "nit",
+      "file": "docs/plans/livescope-w1-ml.md",
+      "finding": "Task ids jump from T8 (parity) to T9a/T9b/T10/T11, so the plan has no plain T9; the 09 day plan and the design changelog use the same labels, so there is no ambiguity, but a future reference to 'w1-ml T9' would be undefined."
+    }
+  ],
+  "lessons": [
+    {
+      "rule": "When verifying that a review fix landed, follow the moved quantity to every consumer (contract table, both test lists, the runtime rule, and both plans' acceptance lines) rather than confirming the ADR exists.",
+      "evidence": "ADR-038 alone would not have been enough; featureSum/featureCount had to appear in 04 §2.1, 04 §2.3, 04 §6, 05 §8, 07 §2-§3, w1-ml T4 and w1-app T3, and it does."
+    },
+    {
+      "rule": "A cross-worktree handoff is only resolved when both plans state the same absolute resolution recipe, not just the same directory name.",
+      "evidence": "Both w1-ml and w1-app Context blocks carry the identical `ARTIFACTS=\"$(dirname \"$(git rev-parse --path-format=absolute --git-common-dir)\")/artifacts\"` line, and 04 §5 plus ADR-042 repeat it."
+    }
+  ],
+  "needsManualCheck": [
+    "The pinned synset source (https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json) and its SHA-256 a1e7a966... are recorded as 'verified 2026-11-28' in ADR-041; not re-fetched in this check (no network use).",
+    "Simulator destination name 'iPhone 17' and whether xcodegen puts .mlpackage in a Sources vs Resources phase are still [verify] in w1-app T3 and its Verification block; both are reproducible only by running the commands.",
+    "On-device SC1/SC2 on the iPhone 16 Pro (12/2 stub, 12/5 real) and the Mac webcam launch remain owner steps by design."
+  ],
+  "openQuestions": [
+    "Should 09 §2 move 'T9 check scripts' from 12/4 to 12/2 so the stub device check has its numbered script on the day it runs? (editorial, does not block the start)",
+    "Carried forward from 09 §5 and unanswered in the docs: R1/R2 rental approval (<= $15 total), TestFlight (default no), and the repository licence (MIT default)."
+  ]
+}

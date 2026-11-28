@@ -21,9 +21,9 @@ Principle (ADR-023): every never-cut claim is first measured as soon as its inpu
 | 11/29 Sun | w1-ml T1 scaffold, T2 backbone | w1-app T1 scaffold with iOS and Mac targets and host-less tests, T2 core types | design approved; plans sent |
 | 11/30 Mon | T3 SAE module, T4 export + stub set to the shared `artifacts/stub/` (end of day), synset TSV | T3 artefacts and test wiring (finished when the stub lands), T4 capture + preprocess | merge scaffolds |
 | 12/1 Tue | T5 streaming, T6 train | T4 colour/preprocessing test on the stub fixture frame, T5 engine + HUD | |
-| 12/2 Wed | T7 eval, T8 parity; `stub-196` the same day if SC1 fails | T6 Metal + offscreen renderer, T7 visual-direction stills | owner: device install with the stub (SC1; gates R1), visual-direction review, 6-12 rough photos with expected classes for 3-4 |
+| 12/2 Wed | T7 eval, T8 parity; `stub-196` the same day if SC1 fails | T6 Metal + offscreen renderer, T7 visual-direction stills; T9 stub-install check script for the owner | owner: device install with the stub (SC1; gates R1), visual-direction review, 6-12 rough photos with expected classes for 3-4 |
 | 12/3 Thu | T9a Open Images subset, stats, crops, interim bundle, unlabelled sheet; commit owner fixtures | T8 S1 states, snapshots, staged allowlist | |
-| 12/4 Fri | T9b causal, zoom-check, demo-image; T10 runbook; R1 starts in the evening if all tests pass and the owner approves | Mac smoke build; T9 check scripts | owner approves R1 |
+| 12/4 Fri | T9b causal, zoom-check, demo-image; T10 runbook; R1 starts in the evening if all tests pass and the owner approves | Mac smoke build; T9 real-model and Mac check script for 12/5 | owner approves R1 |
 | 12/5 Sat | R1 ends (one continuous session, <= 5 h); on the Mac: export, parity, compute plan, demo-image, review sheets, interim bundles; w1 report | swap in real models; w1 report | device check with real models + Mac webcam check (owner, 20 min); M1 gate: owner fills the unlabelled rows (~30 min), reads SC9/SC12/demo-image; layer and slots decided |
 | 12/6 Sun | w2-ml T1 full Open Images listing, T2 VLM grids | w2-app T1-T2 catalog (interim, real data), stabiliser | merge w1; contract 2 if slots change |
 | 12/7 Mon | T3 scoring with hard negatives | T3 rail + Map | |
