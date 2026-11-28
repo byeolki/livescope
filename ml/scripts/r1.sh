@@ -23,7 +23,7 @@ for L in 10 11; do
   $LS eval --run "$R" --held-out "$RUNS/oi-L$L.npy" --images "$OI/images" --out "$R/metrics-openimages.json"
   stamp "layer $L: stats and crops"
   $LS stats --sae "$R" --subset "$OI/subset.csv" --images "$OI/images" --out "$R/stats" --workers 16
-  $LS crops --stats "$R/stats" --subset "$OI/subset.csv" --images "$OI/images" --out "$R/crops"
+  $LS crops --stats "$R/stats" --subset "$OI/subset.csv" --images "$OI/images" --out "$R/crops" --workers 48
   stamp "layer $L: causal and zoom"
   $LS causal --sae "$R" --stats "$R/stats" --subset "$OI/subset.csv" --images "$OI/images" --out "$R/causal.json"
   $LS zoom-check --sae "$R" --stats "$R/stats" --subset "$OI/subset.csv" --images "$OI/images" --metrics "$R/metrics.json" --out "$R/zoom.json"

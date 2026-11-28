@@ -165,6 +165,7 @@ def add_crops_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--thumbs", type=int, default=4, help="app thumbnails per feature (default 4)")
     p.add_argument("--review-features", type=int, default=50, help="features sampled for the M1 sheet (default 50)")
     p.add_argument("--review-crops", type=int, default=12, help="review crops per sampled feature (default 12)")
+    p.add_argument("--workers", type=int, default=1, help="crop rendering processes (default 1)")
     p.add_argument("--seed", type=int, default=0)
     add_image_source_args(p)
 
@@ -188,7 +189,7 @@ def run_crops(args: argparse.Namespace) -> int:
     loaders = {img.image_id: img.open for img in images}
     size = int(meta.get(b"input_size", b"224"))
     counts = render_example_crops(examples, loaders, grid_side(size), Path(args.out), args.thumbs,
-                                  set(sample.features), args.review_crops)
+                                  set(sample.features), args.review_crops, args.workers)
     (Path(args.out) / "review_sample.json").write_text(json.dumps(
         {"features": sample.features, "eligible": sample.eligible, "excluded_below_floor": sample.excluded_below_floor,
          "sae_id": meta.get(b"sae_id", b"").decode()}, indent=1) + "\n")
