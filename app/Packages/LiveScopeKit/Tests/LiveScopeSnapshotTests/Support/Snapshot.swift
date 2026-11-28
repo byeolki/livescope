@@ -45,6 +45,18 @@ nonisolated enum Snapshot {
         guard CGImageDestinationFinalize(destination) else { throw SnapshotError.writeFailed(url) }
     }
 
+    /// Review stills under docs/ are JPEG so re-runs stay small; references in `__Snapshots__` stay PNG.
+    static let reviewStillQuality = 0.85
+
+    static func writeJPEG(_ image: CGImage, to url: URL, quality: Double = reviewStillQuality) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw SnapshotError.writeFailed(url)
+        }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw SnapshotError.writeFailed(url) }
+    }
+
     static func readPNG(_ url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)

@@ -24,8 +24,8 @@ struct VisualDirectionStills {
             for scheme in [ColorScheme.light, .dark] {
                 let still = ComposedStill(screen: screen, size: size, insets: insets, scene: scene, cameraImage: camera, cameraArea: area)
                 let image = try Snapshot.render(still, size: size, scheme: scheme)
-                let name = "\(ComposedStill.directionName)-\(screen.rawValue)-\(deviceName)-\(scheme == .dark ? "dark" : "light").png"
-                try Snapshot.writePNG(image, to: Snapshot.shotsDirectory.appending(path: "visual-direction/\(name)"))
+                let name = "\(ComposedStill.directionName)-\(screen.rawValue)-\(deviceName)-\(scheme == .dark ? "dark" : "light").jpg"
+                try Snapshot.writeJPEG(image, to: Snapshot.shotsDirectory.appending(path: "visual-direction/\(name)"))
             }
         }
     }
