@@ -154,6 +154,8 @@ def test_stub_catalog_is_valid(stub):
 
 def test_fixture_frame_residual_and_channel_swap(models, stub):
     fixtures = stub / "fixtures"
+    if not (fixtures / "frame.json").exists():
+        pytest.skip(f"{stub} has no fixture frame (only stub sets carry one)")
     meta = json.loads((fixtures / "frame.json").read_text())
     expected = np.load(fixtures / "frame-residual.npy")
     frame = Image.open(fixtures / "frame.jpg")
