@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import ImageIO
 import LiveScopeCore
 import LiveScopeRender
 
@@ -10,13 +9,14 @@ public struct RailPresenter {
     public private(set) var stabilizer: FeatureStabilizer
     private var smoother: PatchSmoother
     private let bundle: CatalogBundle
-    private var thumbnails: [Int: CGImage?] = [:]
+    public let images: CatalogImages
 
     /// Below this, strength bars are scaled against a floor so one faint feature does not fill its bar.
     static let strengthFloor = 0.05
 
     public init(bundle: CatalogBundle, layout: SlotLayout, showUnlabelled: Bool = false, parameters: StabilizerParameters = .tuned) {
         self.bundle = bundle
+        images = CatalogImages(bundle: bundle)
         stabilizer = FeatureStabilizer(catalog: bundle.catalog, layout: layout, showUnlabelled: showUnlabelled, parameters: parameters)
         smoother = PatchSmoother(tau: parameters.tauPatch)
     }
@@ -50,20 +50,25 @@ public struct RailPresenter {
             feature.map { id in
                 RailItem(
                     feature: id, name: catalog.features[id].displayName(isInterim: catalog.interim),
-                    strength: (stabilizer.scores[id] ?? 0) / strongest, thumbnail: thumbnail(id))
+                    strength: (stabilizer.scores[id] ?? 0) / strongest, thumbnail: images.thumbnail(feature: id))
             }
         }
     }
 
-    private mutating func thumbnail(_ feature: Int) -> CGImage? {
-        if let cached = thumbnails[feature] { return cached }
-        let image = bundle.thumbnailData(feature: feature, index: 0).flatMap { data -> CGImage? in
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    /// The overlay for `frame` from the current rail, without feeding the stabiliser (a level or mode change on a
+    /// frame already shown, including a frozen one).
+    public func overlay(side: Int, spotlightFeature: Int?, column: (Int) -> FeatureColumn?) -> (spotlight: SpotlightOverlay?, map: MapOverlay?) {
+        if let spotlightFeature, let values = column(spotlightFeature) {
+            return (SpotlightOverlay(column: values, scale: Float(catalog.features[spotlightFeature].scale), side: side), nil)
         }
-        thumbnails[feature] = image
-        return image
+        let railFeatures = stabilizer.railFeatures
+        let map = MapOverlay(
+            side: side, railColumns: railFeatures.map { $0.flatMap(column) },
+            scales: railFeatures.map { $0.map { catalog.features[$0].scale } })
+        return (nil, map)
     }
+
+    public var level: MatryoshkaLevel { stabilizer.level }
 
     public mutating func setLevel(_ level: MatryoshkaLevel, at time: Double) {
         stabilizer.setLevel(level, at: time)

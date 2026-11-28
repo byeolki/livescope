@@ -21,10 +21,11 @@ final class FrameRenderPass {
     private let pipeline: any MTLRenderPipelineState
     private let textureCache: CVMetalTextureCache
     private let colorMapTexture: any MTLTexture
-    private var overlayTexture: (any MTLTexture)?
+    /// Per-layer texture caches: index 0 for the current overlay, 1 for the one fading out.
+    private var strengthTextures: [(any MTLTexture)?] = [nil, nil]
+    private var slotTextures: [(any MTLTexture)?] = [nil, nil]
     private let emptyOverlay: any MTLTexture
     private let emptySlots: any MTLTexture
-    private var mapSlotsTexture: (any MTLTexture)?
     private let mapPalette: [SIMD4<Float>]
     private var recentCameraTextures: [CVMetalTexture] = []
     private static let retainedCameraTextureCount = 3
@@ -80,8 +81,8 @@ final class FrameRenderPass {
             outsideDim: Self.outsideDim,
             overlayStrength: content.overlayStrength,
             mirrored: content.isMirrored ? 1 : 0,
-            overlayMode: content.spotlight != nil ? 1 : content.map != nil ? 2 : 0,
-            mapSide: UInt32(content.map?.side ?? 1))
+            overlayMode: 0, mapSide: 1, previousMode: 0, previousMapSide: 1,
+            crossFade: content.crossFade?.progress ?? 1)
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -91,18 +92,11 @@ final class FrameRenderPass {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentTexture(camera, index: 0)
-        if let spotlight = content.spotlight {
-            encoder.setFragmentTexture(strengthTexture(spotlight.values, side: spotlight.side), index: 1)
-            encoder.setFragmentTexture(emptySlots, index: 3)
-        } else if let map = content.map {
-            encoder.setFragmentTexture(strengthTexture(map.strengths, side: map.side), index: 1)
-            encoder.setFragmentTexture(slotTexture(map), index: 3)
-        } else {
-            encoder.setFragmentTexture(emptyOverlay, index: 1)
-            encoder.setFragmentTexture(emptySlots, index: 3)
-        }
+        (uniforms.overlayMode, uniforms.mapSide) = bind(content.overlay, encoder: encoder, valuesIndex: 1, slotsIndex: 3, cache: 0)
+        (uniforms.previousMode, uniforms.previousMapSide) = bind(
+            content.crossFade?.from ?? .none, encoder: encoder, valuesIndex: 4, slotsIndex: 5, cache: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentTexture(colorMapTexture, index: 2)
         var palette = mapPalette.isEmpty ? [SIMD4<Float>(repeating: 0)] : mapPalette
         encoder.setFragmentBytes(&palette, length: MemoryLayout<SIMD4<Float>>.stride * palette.count, index: 1)
@@ -113,27 +107,45 @@ final class FrameRenderPass {
         if recentCameraTextures.count > Self.retainedCameraTextureCount { recentCameraTextures.removeFirst() }
     }
 
-    /// The per-patch strength (Spotlight value or Map strength) as an `r16Float` side x side texture.
-    private func strengthTexture(_ values: [Float], side: Int) -> any MTLTexture {
-        if overlayTexture?.width != side {
+    /// Binds an overlay's textures and returns its shader mode and Map side.
+    private func bind(_ layer: OverlayLayer, encoder: any MTLRenderCommandEncoder, valuesIndex: Int, slotsIndex: Int, cache: Int) -> (UInt32, UInt32) {
+        switch layer {
+        case .none:
+            encoder.setFragmentTexture(emptyOverlay, index: valuesIndex)
+            encoder.setFragmentTexture(emptySlots, index: slotsIndex)
+            return (0, 1)
+        case .spotlight(let spotlight):
+            encoder.setFragmentTexture(strengthTexture(spotlight.values, side: spotlight.side, cache: cache), index: valuesIndex)
+            encoder.setFragmentTexture(emptySlots, index: slotsIndex)
+            return (1, 1)
+        case .map(let map):
+            encoder.setFragmentTexture(strengthTexture(map.strengths, side: map.side, cache: cache), index: valuesIndex)
+            encoder.setFragmentTexture(slotTexture(map, cache: cache), index: slotsIndex)
+            return (2, UInt32(map.side))
+        }
+    }
+
+    /// Per-patch strength (Spotlight value or Map strength) as an `r16Float` side x side texture.
+    private func strengthTexture(_ values: [Float], side: Int, cache: Int) -> any MTLTexture {
+        if strengthTextures[cache]?.width != side {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: side, height: side, mipmapped: false)
             descriptor.usage = .shaderRead
-            overlayTexture = device.makeTexture(descriptor: descriptor)
+            strengthTextures[cache] = device.makeTexture(descriptor: descriptor)
         }
-        let texture = overlayTexture!
+        let texture = strengthTextures[cache]!
         let halves = values.map(Float16.init)
         texture.replace(region: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0, withBytes: halves, bytesPerRow: side * 2)
         return texture
     }
 
-    /// The Map slot indices as an `r8Uint` side x side texture, read with nearest lookup.
-    private func slotTexture(_ map: MapOverlay) -> any MTLTexture {
-        if mapSlotsTexture?.width != map.side {
+    /// Map slot indices as an `r8Uint` side x side texture, read with nearest lookup.
+    private func slotTexture(_ map: MapOverlay, cache: Int) -> any MTLTexture {
+        if slotTextures[cache]?.width != map.side {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Uint, width: map.side, height: map.side, mipmapped: false)
             descriptor.usage = .shaderRead
-            mapSlotsTexture = device.makeTexture(descriptor: descriptor)
+            slotTextures[cache] = device.makeTexture(descriptor: descriptor)
         }
-        let texture = mapSlotsTexture!
+        let texture = slotTextures[cache]!
         texture.replace(region: MTLRegionMake2D(0, 0, map.side, map.side), mipmapLevel: 0, withBytes: map.slots, bytesPerRow: map.side)
         return texture
     }
@@ -150,4 +162,7 @@ struct FrameUniforms {
     var mirrored: UInt32
     var overlayMode: UInt32
     var mapSide: UInt32
+    var previousMode: UInt32
+    var previousMapSide: UInt32
+    var crossFade: Float
 }

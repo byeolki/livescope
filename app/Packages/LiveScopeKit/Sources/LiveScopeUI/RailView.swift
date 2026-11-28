@@ -39,20 +39,32 @@ public struct RailView: View {
     /// The label as the chip shows it: at most 28 characters, ending in an ellipsis when cut (01 section 8).
     public static func displayedLabel(_ name: String) -> String { RailChip.truncated(name) }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public var body: some View {
         HStack(spacing: Tokens.Space.xs) {
             ForEach(Array(slots.enumerated()), id: \.offset) { slot, item in
-                if let item {
-                    RailChip(item: item, hue: Tokens.mapPalette[slot % Tokens.mapPalette.count], isSelected: item.feature == spotlightFeature)
-                        .onTapGesture { onSelect(item.feature) }
-                        .onLongPressGesture { onOpenDetail(item.feature) }
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction(named: "Show details") { onOpenDetail(item.feature) }
-                } else {
+                ZStack {
                     EmptyRailSlot()
+                    if let item {
+                        RailChip(item: item, hue: Tokens.mapPalette[slot % Tokens.mapPalette.count], isSelected: item.feature == spotlightFeature)
+                            .id(item.feature)
+                            .transition(chipTransition)
+                            .onTapGesture { onSelect(item.feature) }
+                            .onLongPressGesture { onOpenDetail(item.feature) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction(named: "Show details") { onOpenDetail(item.feature) }
+                    }
                 }
             }
         }
+        .animation(LevelMotion.chipAnimation(reduceMotion: reduceMotion), value: slots.map { $0?.feature })
+    }
+
+    /// A chip grows into its own slot from just below full size, origin toward the level control at the top
+    /// (01 F4); under Reduce Motion only its opacity changes.
+    private var chipTransition: AnyTransition {
+        reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .top).combined(with: .opacity)
     }
 }
 

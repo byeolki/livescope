@@ -5,7 +5,7 @@ import LiveScopeUI
 import SwiftUI
 import Testing
 
-/// S1 states in w1 scope, light and dark, through the offscreen frame renderer (07 section 1, SC10).
+/// Snapshotted S1 and S2 states, light and dark, through the offscreen frame renderer (07 section 1, SC10).
 /// References come from the iOS Simulator run; the macOS run renders them as a smoke check only, because
 /// text rasterises differently on the two platforms.
 @MainActor
@@ -23,7 +23,7 @@ struct LiveScreenSnapshotTests {
     static func screen(_ state: ScreenState, scene: FixtureScene, scale: CGFloat) throws -> some View {
         let fixture = try fixture()
         let samplePhotos = [try scene.cameraImage(size: CGSize(width: 28, height: 28), spotlight: nil)]
-        let content = FixtureContent.content(for: state, samplePhotos: samplePhotos, rail: fixture.rail, showsHUD: true)
+        let content = fixture.content(for: state, samplePhotos: samplePhotos, showsHUD: true)
         let frame: FrameSurface = switch state {
         case .liveCameraDenied, .liveCameraUnavailable, .liveModelError: .none
         default: .rendered { size in
@@ -36,7 +36,7 @@ struct LiveScreenSnapshotTests {
         return LiveScreen(content: content, frame: frame, insets: phoneInsets)
     }
 
-    @Test(arguments: ScreenState.w1States.sorted { $0.rawValue < $1.rawValue })
+    @Test(arguments: ScreenState.snapshottedStates.filter { $0.screen == .live }.sorted { $0.rawValue < $1.rawValue })
     func `S1 state matches its reference in light and dark`(state: ScreenState) throws {
         let scene = try FixtureScene()
         for scheme in [ColorScheme.light, .dark] {
@@ -54,7 +54,8 @@ struct LiveScreenSnapshotTests {
                 let device = "mac"
                 #endif
                 let still = try Snapshot.render(try Self.screen(state, scene: scene, scale: 2), size: Snapshot.phoneSize, scheme: scheme, scale: 2)
-                try Snapshot.writePNG(still, to: Snapshot.shotsDirectory.appending(path: "states/\(device)-\(state.snapshotFileName(isDark: scheme == .dark))"))
+                let name = state.snapshotFileName(isDark: scheme == .dark).replacingOccurrences(of: ".png", with: ".jpg")
+                try Snapshot.writeJPEG(still, to: Snapshot.currentShotsDirectory.appending(path: "\(device)-\(name)"))
             }
         }
     }

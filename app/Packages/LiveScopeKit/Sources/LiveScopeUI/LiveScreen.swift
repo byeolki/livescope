@@ -24,7 +24,20 @@ public struct LiveScreen: View {
             panel
         }
         .background(Palette.page.resolve(scheme))
+        .overlayPreferenceValue(AnalysedSquareKey.self) { square in
+            if let inspection = content.inspection, let square {
+                GeometryReader { proxy in
+                    let top = proxy[square].maxY + Tokens.Space.xs
+                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature)
+                        .padding(.bottom, insets.bottom)
+                        .frame(height: max(proxy.size.height - top, 0))
+                        .offset(y: top)
+                }
+            }
+        }
     }
+
+    private var grid: PatchGrid { PatchGrid(inputSize: content.gridSide * PatchGrid.patchSize) }
 
     // MARK: Camera area
 
@@ -32,6 +45,24 @@ public struct LiveScreen: View {
         ZStack(alignment: .topLeading) {
             Palette.cameraBackground
             FrameSurfaceView(surface: frame)
+            GeometryReader { proxy in
+                let square = PatchGrid.aspectFitSquare(in: CGRect(origin: .zero, size: proxy.size))
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { value in inspect(at: value.location, square: square) })
+                Color.clear
+                    .frame(width: square.width, height: square.height)
+                    .offset(x: square.minX, y: square.minY)
+                    .anchorPreference(key: AnalysedSquareKey.self, value: .bounds) { $0 }
+                    .allowsHitTesting(false)
+                if let inspection = content.inspection {
+                    PatchOutline(rect: grid.cellRect(ofPatch: inspection.patch, in: square, isMirrored: content.isMirrored))
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Camera image")
+            .accessibilityHint(isInspectable ? "Double-tap to inspect the centre patch" : "")
+            .accessibilityAction { if isInspectable { actions.inspect(grid.patchCount / 2 + grid.side / 2) } }
             if let symbol = cameraSymbol {
                 Image(systemName: symbol)
                     .font(.system(size: 44, weight: .regular))
@@ -55,6 +86,14 @@ public struct LiveScreen: View {
         .accessibilityElement(children: .contain)
     }
 
+    private var isInspectable: Bool { content.phase == .live || content.phase == .sampleMode }
+
+    /// Tap on the image (01 F3): freezes and inspects the patch; outside the analysed square it is ignored.
+    private func inspect(at location: CGPoint, square: CGRect) {
+        guard isInspectable, let patch = grid.patchIndex(at: location, in: square, isMirrored: content.isMirrored) else { return }
+        actions.inspect(patch)
+    }
+
     /// One large symbol when there is no picture to show (house-style visual 12).
     private var cameraSymbol: String? {
         switch content.phase {
@@ -67,6 +106,9 @@ public struct LiveScreen: View {
 
     private var topBar: some View {
         HStack {
+            if isInspectable {
+                LevelControl(level: content.level, onSelect: actions.setLevel)
+            }
             Spacer()
             if content.phase == .live {
                 Button(action: actions.trySamplePhotos) {
@@ -193,4 +235,10 @@ public struct LiveScreen: View {
             }
         }
     }
+}
+
+/// Where the analysed square sits, so the inspector can start just below it.
+struct AnalysedSquareKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }

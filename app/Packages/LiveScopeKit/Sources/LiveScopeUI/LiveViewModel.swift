@@ -4,6 +4,11 @@ import LiveScopeCore
 import LiveScopeEngine
 import LiveScopeRender
 import os
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// S1's state holder (05 section 3): loads the models, drives the camera or sample photos through the engine,
 /// and keeps only the latest output.
@@ -32,6 +37,10 @@ public final class LiveViewModel {
     private var lastHUDUpdate: Double = 0
     private var lastRailUpdate: Double = 0
     private var presenter: RailPresenter?
+    /// The newest analysed frame and its camera buffer; while frozen, the frame under inspection (its `z` stays alive).
+    private var latestAnalysis: FrameAnalysis?
+    private var latestFrame: CapturedFrame?
+    private var level: MatryoshkaLevel { content.level }
     private var wantsCamera = false
 
     public init(configuration: LaunchConfiguration) {
@@ -82,6 +91,9 @@ public final class LiveViewModel {
         actions.retry = { [weak self] in self?.loadModels() }
         actions.selectSample = { [weak self] index in self?.selectSample(index) }
         actions.toggleSpotlight = { [weak self] feature in self?.toggleSpotlight(feature) }
+        actions.inspect = { [weak self] patch in self?.inspect(patch) }
+        actions.resume = { [weak self] in self?.resumeLive() }
+        actions.setLevel = { [weak self] level in self?.setLevel(level) }
         return actions
     }
 
@@ -108,9 +120,68 @@ public final class LiveViewModel {
         Task { await samples.start() }
     }
 
+    /// Tap on the image (01 F3): the first tap freezes the frame; later taps move the selection on the same frame.
+    private func inspect(_ patch: Int) {
+        guard let analysis = latestAnalysis, let presenter else { return }
+        if content.inspection == nil {
+            Task { await engine?.setFrozen(true) }
+            Self.freezeFeedback()
+        }
+        let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: false)
+        content.inspection = Inspection(
+            patch: patch, gridSide: content.gridSide, level: level,
+            rows: rows.map { Inspection.Row(row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
+            isSample: content.phase == .sampleMode)
+    }
+
+    private func resumeLive() {
+        content.inspection = nil
+        Task { await engine?.setFrozen(false) }
+    }
+
+    /// A light impact on freeze is the only haptic in the app (01 section 8).
+    private static func freezeFeedback() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #endif
+    }
+
     /// Chip tap: Spotlight that feature; tapping the Spotlight chip again returns to Map (01 F2).
     private func toggleSpotlight(_ feature: Int) {
         content.spotlightFeature = content.spotlightFeature == feature ? nil : feature
+        redrawOverlay()
+    }
+
+    /// Level control (01 F4): the rail re-fills its reserved slots at once, the inspector re-filters, and the
+    /// overlay cross-fades to the new rail.
+    private func setLevel(_ newLevel: MatryoshkaLevel) {
+        guard newLevel != content.level, var presenter else {
+            content.level = newLevel
+            return
+        }
+        content.level = newLevel
+        presenter.setLevel(newLevel, at: ProcessInfo.processInfo.systemUptime)
+        content.rail = presenter.railItems()
+        self.presenter = presenter
+        if let inspection = content.inspection { inspect(inspection.patch) }
+        redrawOverlay()
+    }
+
+    /// Redraws the frame on screen with the current rail and mode, cross-fading the overlay.
+    private func redrawOverlay() {
+        guard let analysis = latestAnalysis, let frame = latestFrame, let presenter, let models else { return }
+        let overlay = presenter.overlay(side: models.contract.grid.side, spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        renderer?.render(
+            FrameContent(pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map),
+            crossFadeDuration: LevelMotion.overlayDuration(reduceMotion: Self.isReduceMotionEnabled))
+    }
+
+    private static var isReduceMotionEnabled: Bool {
+        #if os(iOS)
+        UIAccessibility.isReduceMotionEnabled
+        #else
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #endif
     }
 
     private func selectSample(_ index: Int) {
@@ -134,6 +205,7 @@ public final class LiveViewModel {
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
                 presenter = RailPresenter(bundle: loaded.catalogBundle, layout: loaded.contract.layout)
+                content.gridSide = loaded.contract.grid.side
                 content.isInterimCatalog = loaded.catalog.interim
                 if case .loadingModel = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
                 if case .modelError = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
@@ -167,8 +239,11 @@ public final class LiveViewModel {
             renderer?.render(FrameContent(pixelBuffer: captured.pixelBuffer, isMirrored: captured.isMirroredForDisplay))
             return
         }
-        guard let output = await engine.process(captured), var presenter else { return }
+        guard let output = await engine.process(captured), var presenter, content.inspection == nil else { return }
         let analysis = output.analysis
+        latestAnalysis = analysis
+        latestFrame = output.frame
+        content.isMirrored = output.frame.isMirroredForDisplay
         let overlay = presenter.update(
             frame: analysis.frame, side: models.contract.grid.side, at: output.frame.timestamp,
             spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
@@ -236,8 +311,8 @@ public final class LiveViewModel {
         let fixture = FixtureContent.load(
             analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
             catalogDirectory: configuration.fixtureCatalogDirectory)
-        content = FixtureContent.content(
-            for: state, samplePhotos: content.samplePhotos, rail: fixture?.rail ?? content.rail, showsHUD: configuration.showsHUD)
+        content = fixture?.content(for: state, samplePhotos: content.samplePhotos, showsHUD: configuration.showsHUD)
+            ?? FixtureContent.content(for: state, samplePhotos: content.samplePhotos, rail: content.rail, showsHUD: configuration.showsHUD)
         guard let fixture, state != .liveCameraDenied, state != .liveCameraUnavailable, state != .liveModelError else { return }
         renderer?.render(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: state == .liveLoadingModel ? nil : fixture.map))
     }
