@@ -68,12 +68,13 @@ class Accumulator:
         self.overflow_tokens = torch.zeros(n_groups, dtype=torch.long)
 
     def add(self, x_n: torch.Tensor, z: torch.Tensor, recons: list[torch.Tensor]) -> None:
+        # Reductions run where the activations live (GPU on the rental); only the small sums move to the CPU.
         x64 = x_n.double()
-        self.sum_x += x64.sum(0)
-        self.sum_sq_x += x64.pow(2).sum()
+        self.sum_x += x64.sum(0).cpu()
+        self.sum_sq_x += x64.pow(2).sum().cpu()
         self.tokens += x_n.shape[0]
         for i, r in enumerate(recons):
-            self.sq_err[i] += (x64 - r.double()).pow(2).sum()
+            self.sq_err[i] += (x64 - r.double()).pow(2).sum().cpu()
         self.fire_counts += (z > 0).sum(0).cpu()
         counts = group_active_counts(z, self.config)
         self.group_counts.append(counts.cpu().numpy())
