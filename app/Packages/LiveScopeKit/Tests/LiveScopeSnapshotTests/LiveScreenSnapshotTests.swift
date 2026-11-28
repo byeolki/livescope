@@ -13,16 +13,24 @@ struct LiveScreenSnapshotTests {
     static let referenceScale: CGFloat = 1
     static let phoneInsets = EdgeInsets(top: 54, leading: 0, bottom: 34, trailing: 0)
 
+    static func fixture() throws -> FixtureContent {
+        try #require(FixtureContent.load(
+            analysisURL: Snapshot.fixturesDirectory.appending(path: "frame-analysis.json"),
+            photoURL: Snapshot.fixturesDirectory.appending(path: "frame.jpg"),
+            catalogDirectory: Snapshot.fixturesDirectory.appending(path: "FeatureCatalog")))
+    }
+
     static func screen(_ state: ScreenState, scene: FixtureScene, scale: CGFloat) throws -> some View {
+        let fixture = try fixture()
         let samplePhotos = [try scene.cameraImage(size: CGSize(width: 28, height: 28), spotlight: nil)]
-        let content = FixtureContent.content(
-            for: state, samplePhotos: samplePhotos, spotlightName: scene.displayName(scene.analysis.spotlightFeature), showsHUD: true)
+        let content = FixtureContent.content(for: state, samplePhotos: samplePhotos, rail: fixture.rail, showsHUD: true)
         let frame: FrameSurface = switch state {
         case .liveCameraDenied, .liveCameraUnavailable, .liveModelError: .none
         default: .rendered { size in
             let renderer = try? OffscreenFrameRenderer(
-                pixelSize: CGSize(width: size.width * scale, height: size.height * scale), colorMap: Tokens.spotlightColorMap)
-            return try? renderer?.makeImage(FrameContent(pixelBuffer: scene.frame, spotlight: state == .liveLoadingModel ? nil : scene.spotlight))
+                pixelSize: CGSize(width: size.width * scale, height: size.height * scale),
+                colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
+            return try? renderer?.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: state == .liveLoadingModel ? nil : fixture.map))
         }
         }
         return LiveScreen(content: content, frame: frame, insets: phoneInsets)

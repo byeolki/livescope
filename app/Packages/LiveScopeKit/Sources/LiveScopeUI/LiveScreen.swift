@@ -107,7 +107,7 @@ public struct LiveScreen: View {
         case .loadingModel(let step, let isFirstLaunch):
             message(title: "Preparing the model for this phone…", detail: stepText(step) + (isFirstLaunch ? "\nThis happens once." : ""))
         case .live:
-            spotlightRow
+            rail
         case .cameraDenied:
             message(title: "Camera access is off", detail: "LiveScope needs the camera to show what the model sees. Allow it in Settings, or try the sample photos.")
             buttons(quiet: ("Try sample photos", actions.trySamplePhotos), primary: ("Open Settings", actions.openSettings))
@@ -118,7 +118,7 @@ public struct LiveScreen: View {
             message(title: "The model could not be loaded", detail: reason, isError: true)
             buttons(quiet: nil, primary: ("Try again", actions.retry))
         case .sampleMode:
-            spotlightRow
+            rail
             sampleStrip
             buttons(quiet: nil, primary: ("Use camera", actions.useCamera))
         }
@@ -170,19 +170,8 @@ public struct LiveScreen: View {
         }
     }
 
-    private var spotlightRow: some View {
-        HStack(spacing: Tokens.Space.s) {
-            ColorMapLegend()
-                .frame(width: 44, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.spotlightName.map { "Spotlight: \($0)" } ?? "Spotlight")
-                    .font(Tokens.TypeScale.label).foreground(Palette.primaryText)
-                Text("The strongest feature in this frame")
-                    .font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
+    private var rail: some View {
+        RailView(slots: content.rail, spotlightFeature: content.spotlightFeature, onSelect: actions.toggleSpotlight, onOpenDetail: actions.openFeature)
     }
 
     private var sampleStrip: some View {
@@ -203,17 +192,5 @@ public struct LiveScreen: View {
                 .accessibilityAddTraits(index == content.selectedSample ? .isSelected : [])
             }
         }
-    }
-}
-
-/// The Spotlight colour map as a small legend bar.
-struct ColorMapLegend: View {
-    var body: some View {
-        let colors = stride(from: Float(0), through: 1, by: 0.125).map { value -> Color in
-            let rgb = Tokens.spotlightColorMap.color(at: value)
-            return Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
-        }
-        Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-            .accessibilityHidden(true)
     }
 }

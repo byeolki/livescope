@@ -13,8 +13,12 @@ enum FrameShaders {
         float outsideDim;
         float overlayStrength;
         uint mirrored;
-        uint hasOverlay;
+        uint overlayMode;       // 0 none, 1 Spotlight, 2 Map
+        uint mapSide;           // patch grid side for the Map index texture
     };
+
+    constant uint kNoSlot = 255;
+    constant float kMapEdgeDarkening = 0.6;
 
     struct VertexOut {
         float4 position [[position]];
@@ -34,7 +38,9 @@ enum FrameShaders {
                                   constant FrameUniforms &u [[buffer(0)]],
                                   texture2d<float> camera [[texture(0)]],
                                   texture2d<float> overlay [[texture(1)]],
-                                  texture2d<float> colorMap [[texture(2)]]) {
+                                  texture2d<float> colorMap [[texture(2)]],
+                                  texture2d<uint> mapSlots [[texture(3)]],
+                                  constant float4 *mapPalette [[buffer(1)]]) {
         constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
         float2 p = in.pixel;
         if (u.mirrored != 0) { p.x = u.viewSize.x - p.x; }
@@ -45,11 +51,28 @@ enum FrameShaders {
         float2 squareUV = (p - u.squareInView.xy) / u.squareInView.z;
         bool inside = all(squareUV >= 0) && all(squareUV < 1);
         if (!inside) { return float4(color * u.outsideDim, 1); }
-        if (u.hasOverlay != 0) {
+        if (u.overlayMode == 1) {
             float v = overlay.sample(linearClamp, squareUV).r;
             float alpha = u.overlayStrength * smoothstep(0.1, 0.4, v);
             float3 heat = colorMap.sample(linearClamp, float2(v, 0.5)).rgb;
             color = mix(color, heat, alpha);
+        } else if (u.overlayMode == 2) {
+            float side = float(u.mapSide);
+            uint2 cell = uint2(clamp(floor(squareUV * side), 0.0, side - 1.0));
+            uint slot = mapSlots.read(cell).r;
+            if (slot != kNoSlot) {
+                float v = overlay.sample(linearClamp, squareUV).r;
+                float alpha = u.overlayStrength * smoothstep(0.1, 0.4, v);
+                color = mix(color, mapPalette[slot].rgb, alpha);
+            }
+            // One drawable pixel to the right and below: a different slot there marks a region edge.
+            float2 step = 1.0 / float2(u.squareInView.z);
+            uint2 right = uint2(clamp(floor((squareUV + float2(step.x, 0)) * side), 0.0, side - 1.0));
+            uint2 below = uint2(clamp(floor((squareUV + float2(0, step.y)) * side), 0.0, side - 1.0));
+            uint slotRight = mapSlots.read(right).r;
+            uint slotBelow = mapSlots.read(below).r;
+            bool isEdge = (slotRight != slot) || (slotBelow != slot);
+            if (isEdge) { color *= kMapEdgeDarkening; }
         }
         return float4(color, 1);
     }

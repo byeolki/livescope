@@ -11,8 +11,8 @@ public final class LiveFrameRenderer: NSObject, FrameRendering, MTKViewDelegate 
     private var content: FrameContent?
     public let view: MTKView
 
-    public init(colorMap: ColorMap) throws {
-        pass = try FrameRenderPass(colorMap: colorMap)
+    public init(colorMap: ColorMap, mapPalette: [SIMD3<Float>]) throws {
+        pass = try FrameRenderPass(colorMap: colorMap, mapPalette: mapPalette)
         view = MTKView(frame: .zero, device: pass.device)
         super.init()
         view.colorPixelFormat = FrameRenderPass.pixelFormat

@@ -24,14 +24,20 @@ public struct FrameContent: @unchecked Sendable {
     public let pixelBuffer: CVPixelBuffer
     public let isMirrored: Bool
     public let spotlight: SpotlightOverlay?
+    /// Drawn when no Spotlight is set (Map is the default mode, 01 F2).
+    public let map: MapOverlay?
     public let overlayStrength: Float
 
     public static let defaultOverlayStrength: Float = 0.6
 
-    public init(pixelBuffer: CVPixelBuffer, isMirrored: Bool = false, spotlight: SpotlightOverlay? = nil, overlayStrength: Float = Self.defaultOverlayStrength) {
+    public init(
+        pixelBuffer: CVPixelBuffer, isMirrored: Bool = false, spotlight: SpotlightOverlay? = nil, map: MapOverlay? = nil,
+        overlayStrength: Float = Self.defaultOverlayStrength
+    ) {
         self.pixelBuffer = pixelBuffer
         self.isMirrored = isMirrored
         self.spotlight = spotlight
+        self.map = map
         self.overlayStrength = overlayStrength
     }
 }

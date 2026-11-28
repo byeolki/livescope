@@ -14,6 +14,8 @@ public final class LiveViewModel {
 
     private static let logger = Logger(subsystem: "me.byeolki.livescope", category: "live")
     private static let hudInterval: Double = 0.5
+    /// SwiftUI-visible rail updates at most 10 Hz (05 section 3); the renderer gets every output.
+    private static let railInterval: Double = 0.1
     private static let firstLaunchKey = "livescope.modelsPreparedOnce"
     private static let sampleThumbnailPixels = 168
 
@@ -28,6 +30,8 @@ public final class LiveViewModel {
     private var thermalLoop: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
     private var lastHUDUpdate: Double = 0
+    private var lastRailUpdate: Double = 0
+    private var presenter: RailPresenter?
     private var wantsCamera = false
 
     public init(configuration: LaunchConfiguration) {
@@ -35,7 +39,7 @@ public final class LiveViewModel {
         samples = SamplePhotoSource(photoURLs: configuration.samplePhotoURLs)
         content = LiveScreenContent(phase: .awaitingStart)
         do {
-            renderer = try LiveFrameRenderer(colorMap: Tokens.spotlightColorMap)
+            renderer = try LiveFrameRenderer(colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
         } catch {
             Self.logger.error("Metal renderer unavailable: \(error.localizedDescription, privacy: .public)")
             renderer = nil
@@ -77,6 +81,7 @@ public final class LiveViewModel {
         actions.useCamera = { [weak self] in self?.startCamera() }
         actions.retry = { [weak self] in self?.loadModels() }
         actions.selectSample = { [weak self] index in self?.selectSample(index) }
+        actions.toggleSpotlight = { [weak self] feature in self?.toggleSpotlight(feature) }
         return actions
     }
 
@@ -103,6 +108,11 @@ public final class LiveViewModel {
         Task { await samples.start() }
     }
 
+    /// Chip tap: Spotlight that feature; tapping the Spotlight chip again returns to Map (01 F2).
+    private func toggleSpotlight(_ feature: Int) {
+        content.spotlightFeature = content.spotlightFeature == feature ? nil : feature
+    }
+
     private func selectSample(_ index: Int) {
         content.selectedSample = index
         samples.select(index)
@@ -123,6 +133,7 @@ public final class LiveViewModel {
                 UserDefaults.standard.set(true, forKey: Self.firstLaunchKey)
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
+                presenter = RailPresenter(bundle: loaded.catalogBundle, layout: loaded.contract.layout)
                 content.isInterimCatalog = loaded.catalog.interim
                 if case .loadingModel = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
                 if case .modelError = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
@@ -156,28 +167,26 @@ public final class LiveViewModel {
             renderer?.render(FrameContent(pixelBuffer: captured.pixelBuffer, isMirrored: captured.isMirroredForDisplay))
             return
         }
-        guard let output = await engine.process(captured) else { return }
+        guard let output = await engine.process(captured), var presenter else { return }
         let analysis = output.analysis
-        let spotlightFeature = Self.spotlightFeature(in: analysis, catalog: models.catalog)
-        let spotlight = spotlightFeature.map {
-            SpotlightOverlay(column: analysis.column($0), scale: Float(models.catalog.features[$0].scale), side: models.contract.grid.side)
-        }
-        renderer?.render(FrameContent(pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay, spotlight: spotlight))
+        let overlay = presenter.update(
+            frame: analysis.frame, side: models.contract.grid.side, at: output.frame.timestamp,
+            spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        renderer?.render(FrameContent(
+            pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay,
+            spotlight: overlay.spotlight, map: overlay.map))
         if content.phase != .sampleMode, content.phase != .live { content.phase = .live }
-        let name = spotlightFeature.map { models.catalog.features[$0].displayName(isInterim: models.catalog.interim) }
-        if content.spotlightName != name { content.spotlightName = name }
+        updateRail(&presenter)
+        self.presenter = presenter
         updateHUD(output.statistics)
     }
 
-    /// w1 Spotlight choice: the non-dense feature with the highest `featureMax` in this frame.
-    static func spotlightFeature(in analysis: FrameAnalysis, catalog: FeatureCatalog) -> Int? {
-        var best: Int?
-        var bestValue: Float = 0
-        for (feature, value) in analysis.featureMax.enumerated() where value > bestValue && !catalog.features[feature].dense {
-            best = feature
-            bestValue = value
-        }
-        return best
+    private func updateRail(_ presenter: inout RailPresenter) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastRailUpdate >= Self.railInterval else { return }
+        lastRailUpdate = now
+        let items = presenter.railItems()
+        if content.rail != items { content.rail = items }
     }
 
     private func updateHUD(_ statistics: EngineStatistics) {
@@ -224,10 +233,12 @@ public final class LiveViewModel {
 
     /// `-livescopeState`: shows a state with the recorded fixture frame and analysis, no models or camera.
     private func showFixture(_ state: ScreenState) {
-        let fixture = FixtureContent.load(analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first)
-        content = FixtureContent.content(for: state, samplePhotos: content.samplePhotos, spotlightName: fixture?.spotlightName, showsHUD: configuration.showsHUD)
+        let fixture = FixtureContent.load(
+            analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
+            catalogDirectory: configuration.modelURLs.catalogDirectory)
+        content = FixtureContent.content(
+            for: state, samplePhotos: content.samplePhotos, rail: fixture?.rail ?? content.rail, showsHUD: configuration.showsHUD)
         guard let fixture, state != .liveCameraDenied, state != .liveCameraUnavailable, state != .liveModelError else { return }
-        let overlay = state == .liveLoadingModel ? nil : fixture.spotlight
-        renderer?.render(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, spotlight: overlay))
+        renderer?.render(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: state == .liveLoadingModel ? nil : fixture.map))
     }
 }

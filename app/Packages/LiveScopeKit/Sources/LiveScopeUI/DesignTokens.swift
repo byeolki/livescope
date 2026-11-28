@@ -49,13 +49,16 @@ public enum Tokens {
 
     /// The 5 Map hues assigned to rail slots: Okabe and Ito's colour-blind-safe set (Okabe & Ito 2008,
     /// "Color Universal Design"), checked for deuteranopia, protanopia and tritanopia separation.
-    public static let mapPalette: [Color] = [
-        Color(red: 0.902, green: 0.624, blue: 0.000), // orange
-        Color(red: 0.337, green: 0.706, blue: 0.914), // sky blue
-        Color(red: 0.000, green: 0.620, blue: 0.451), // bluish green
-        Color(red: 0.941, green: 0.894, blue: 0.259), // yellow
-        Color(red: 0.800, green: 0.475, blue: 0.655), // reddish purple
+    public static let mapPaletteRGB: [SIMD3<Float>] = [
+        SIMD3(0.902, 0.624, 0.000), // orange
+        SIMD3(0.337, 0.706, 0.914), // sky blue
+        SIMD3(0.000, 0.620, 0.451), // bluish green
+        SIMD3(0.941, 0.894, 0.259), // yellow
+        SIMD3(0.800, 0.475, 0.655), // reddish purple
     ]
+
+    /// `mapPaletteRGB` as SwiftUI colours, one per rail slot.
+    public static let mapPalette: [Color] = mapPaletteRGB.map { Color(red: Double($0.x), green: Double($0.y), blue: Double($0.z)) }
 
     /// Spotlight heat map: deep indigo to pale yellow, lightness rising monotonically in OKLab.
     public static let spotlightColorMap = ColorMap(anchors: [
