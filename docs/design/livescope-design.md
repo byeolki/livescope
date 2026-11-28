@@ -62,3 +62,4 @@ Full list with IDs SC1-SC13 in [01-product.md](01-product.md) section 4, test ma
 | 1.2.2-draft | 2026-11-29 | owner approved visual direction A "Instrument" (ADR-043); B kept only in the `work/app` history. |
 | 1.2.3-draft | 2026-11-29 | owner approved GPU work with a $7 cap: one combined R1+R2 rental started before the 12/2 device check (ADR-044); conductor-run spend watchdog (ADR-045); week-1 branches merged. |
 | 1.3-draft | 2026-11-29 | R1+R2 done in one rental ($2.13 of the $7 cap): SC3, SC4 and SC12 pass at layers 10 and 11; SC9 fails (RISK-7, owner decision pending); SC13 0.77 / 0.82 below its 0.85 target; RISK-18 fired, so contract 2 with top-k slots 26/15/7 (ADR-046). |
+| 1.3.1-draft | 2026-11-29 | w2-app feedback recorded: scores kept warm for all groups, Off enter ratio 1.0, rail bars relative to the strongest member, in-layout inspector panel, SwiftUI patch outline, chips grow in their own slot (05 sections 4-5, 01 F4). |

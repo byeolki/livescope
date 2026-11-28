@@ -73,7 +73,7 @@ Judges (international, technical) and curious people who know nothing about SAEs
 ### F4 Matryoshka zoom
 1. S1 has a 3-step level control: Coarse (512), Mid (2,048), Fine (8,192).
 2. Changing level changes which features are eligible: Coarse uses only features 0-511, Mid 0-2,047, Fine all. The inspector stays cumulative and grouped; the rail reserves slots for the newest level (F2). The same patch therefore shows "animal" at Coarse and "dog ear fur" at Fine (example, not a promise).
-3. A level change animates: the overlay cross-fades over 200 ms; rail chips that survive keep their place, new ones grow in from the level control.
+3. A level change animates: the overlay cross-fades over 200 ms; rail chips that survive keep their place, new ones grow in within their own slot (scale 0.95 to 1, from the top edge, toward the level control; w2-app 2026-11-29).
 
 ### F5 Browse features (Tier B cut)
 1. The browse button in S1's top bar opens S3 Feature browser as a sheet.

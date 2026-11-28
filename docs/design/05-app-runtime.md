@@ -56,7 +56,8 @@ sequenceDiagram
 - The full camera frame is drawn aspect-fill into the camera area, with the region outside the analysed square multiplied by 0.75 (dimmed).
 - Spotlight overlay: a 16x16 `r16Float` texture built from the feature's exact `FeatureColumn` (smoothed per patch, section 5.4) divided by the feature's `scale` and clamped to [0, 1]. The overlay saturates at `scale` on purpose, while the rail score (section 5.1) keeps headroom up to 1.5; the two clamps differ deliberately. Sampled with bilinear filtering, mapped through a perceptual colour map (256-entry lookup texture), alpha = `overlayStrength * smoothstep(0.1, 0.4, v)` so weak noise stays invisible.
 - Map overlay: a 16x16 `r8Uint` texture with the rail slot index (0-4, 255 = none) of the dominant rail feature per patch and a second `r16Float` texture with its strength, both from the rail features' columns. The shader uses nearest sampling for the index, bilinear for the strength, and a 1 px darker edge between patches with different indices, so regions read as shapes.
-- Inspector outline: the tapped patch cell is drawn as a 2 px white rounded rectangle with a dark 1 px halo (legible on any image).
+- Inspector outline: the tapped patch cell is drawn as a 2 px white rounded rectangle with a dark 1 px halo (legible on any image), in SwiftUI over the frame view rather than in the shader, so it appears identically in snapshots (w2-app, 2026-11-29).
+- The S2 inspector is an in-layout bottom panel that starts just below the analysed square, not a system sheet, so the whole square stays visible and tappable while frozen; system sheets block taps on macOS and are not rasterised by `ImageRenderer` (w2-app, 2026-11-29).
 - The view redraws only when a new output arrives or the overlay settings change (`isPaused = true`, `enableSetNeedsDisplay = true`).
 - Sample photo mode uses the same path with a texture loaded from the photo.
 - Snapshot and screenshot path (ADR-031): `FrameRendering` is a protocol with two implementations, the `MTKView`-backed live renderer and an offscreen renderer that runs the same shaders into a texture and returns a `CGImage`. In snapshot builds the screen hosts an `Image` of that `CGImage` instead of the `MTKView` wrapper, so `ImageRenderer` captures the frame, overlay and chrome together. Shader output is unit-tested on fixture textures. A debug launch argument `-livescopeState <state>` (with a fixture frame) opens any state directly, so `xcrun simctl io booted screenshot` can capture fully composed screens for the owner's review sheet.
@@ -71,6 +72,8 @@ For each feature `f` eligible at the current level (not dense; labelled unless "
 `s_f = (1 / 256) * sum over patches p of min(v_pf / scale_f, 1.5)`
 
 where `v_pf` is the value in any top-k slot of patch `p` with index `f` (0 if absent) and `scale_f` is the feature's 99th-percentile activation from the catalog. Normalising by `scale_f` stops a few always-strong features from dominating. Scores come from slots (ranking only); R1 measures how much activation mass the slots miss (03 section 6).
+
+Scores are kept for every group at every level; only eligibility follows the level, so a level change finds the new group's scores already warm and the reserved slots re-fill at once (w2-app, 2026-11-29).
 
 ### 5.2 Feature EMA
 `e_f <- e_f + alpha_r * (s_f - e_f)` for every tracked feature (features absent this frame get `s_f = 0` and decay). A feature is tracked when it appears; it is dropped when `e_f < 1e-4`.
@@ -91,6 +94,8 @@ One tuned preset ships; debug builds can switch stabilisation Off (ADR-034, repl
 |-|-|-|-|-|-|-|
 | Tuned (default; starting values) | 250 ms | 100 ms | 300 ms | 500 ms | 1.0 s | 0.01 |
 | Off (debug only) | 0 | 0 | 0 | 0 | 0 | 0.005 |
+
+With Off, the enter ratio is 1.0 instead of 1.3, so Off equals raw ranking with reservation. Rail strength bars are drawn relative to the strongest rail member (floor 0.05) (w2-app, 2026-11-29).
 
 Starting values are tuned in w3-app on device against SC7/SC8 (ADR-009). For that, debug builds show two HUD counters instead of exporting logs: the mean raw top-5 Jaccard between consecutive frames over the last 30 s (SC7) and the number of rail changes in the last 5 s (SC8).
 
