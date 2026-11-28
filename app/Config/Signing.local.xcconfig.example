@@ -1,0 +1,2 @@
+// Copy to Signing.local.xcconfig (untracked) and set the owner's Apple Development team id.
+DEVELOPMENT_TEAM = XXXXXXXXXX
