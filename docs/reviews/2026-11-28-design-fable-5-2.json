@@ -1,0 +1,145 @@
+{
+  "status": "done",
+  "summary": "Read-only review of CLAUDE.md, docs/design/01-12 plus the index, all seven plans and the three spike reports at 8b87f0f. No files edited and no checks run. No blockers: the architecture is sound and well evidenced. The weakness is sequencing, not architecture. The two Innovation pillars (causal ablation, Matryoshka zoom) and the make-or-break interpretability check (SC5) are first validated on 12/8-12/11, although everything they need exists once R1 finishes on 12/4. The app is built against a random-SAE stub until 12/11, and the video (which most judges will see instead of the app) gets two days at the very end. The cut order lists hour-sized items and cannot absorb a multi-day slip. Top recommendations: (1) make R1 the decision point by running the causal eval, a per-level zoom check and an unlabelled contact sheet on both layers by the 12/5 gate, and ship an interim real catalog to the app; (2) make ablation and Spotlight exact by reading single z columns instead of truncated top-k slots, and run the causal view on the frozen frame; (3) give zoom a success criterion and a risk entry; (4) build the Mac target in w1 as the phone layout in a window; (5) start the video skeleton in week 2 and open with the ablation; (6) fix the snapshot strategy, since ImageRenderer cannot render the Metal view; (7) rewrite the cut order with day-sized cuts; (8) remove the stale deadline and rules text.",
+  "branch": "main",
+  "commits": [],
+  "tests": [],
+  "reviewFindings": [
+    {
+      "severity": "major",
+      "file": "docs/design/09-schedule.md",
+      "finding": "The riskiest assumptions are validated a week later than necessary. SC9 (causal specificity, a never-cut Innovation pillar, risk R7 medium/high) is first measured in R2 on 12/8. SC5 (interpretability, R5 medium/high) is first seen by the owner on 12/10. The app first gets a real catalog on 12/11, ten days before the deadline and after rail, Map, inspector and browser were built against an 8-feature random-SAE stub with grey thumbnails. All of these need only the R1 checkpoints (12/4). Fix: move `causal.py`, `data/openimages.py` and minimal `stats.py`/`crops.py`/`review build` (no VLM) into w1-ml. Right after R1, for both the layer-10 and layer-11 SAEs, run (a) the SC9 eval on 500 images, (b) stats and crops on a ~5k-image Open Images subset with an unlabelled contact sheet of 50 random features per layer, and (c) per-group L0 percentiles and per-level rail turnover. ViT-S on 5k images is small enough to run without a rental (freeride, or inside R1). Pick the layer at the 12/5 M1 gate instead of 12/10. Emit an interim real catalog (real thumbnails, 'Feature #id' labels) so w2-app develops against real data from 12/6. R2 then only adds VLM labels and scoring on an already-chosen layer."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/05-app-runtime.md",
+      "finding": "The ablation is not exact as specified, which undercuts the 'Exactness' credibility claim in 06 section 3. Section 8 ablates only 'for every patch where feature f has a slot value a > 0', i.e. from the truncated per-group top-k slots (8/8/16). BatchTopK with a global threshold gives variable per-patch L0, and G0 has to reconstruct alone, so it may often exceed 8 active features per patch. Patches where f is active but outside its group's slots are silently left un-ablated, and the offline `livescope causal` (full z) will then disagree with the app. 'Find in camera' Spotlight has the same hole for features outside the slots: `featureMax` gives only a max, not a map. Fix: keep the encoder's `z` MLMultiArray alive for the frame and read single feature columns directly (256 fp16 values at stride 8192 for f, for the control g and for the spotlight feature). That is a few hundred reads, not a 4 MB copy. Write this into 04 section 2.1 (\"z ... never copied\" becomes \"never copied whole; single columns may be read\") and 05 sections 4 and 8. Add an R1 metric for the share of activation mass outside the 8/8/16 slots per group, and size the slots from the measured per-group L0 p95."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/06-causal-demo.md",
+      "finding": "The control and the SC9 metric are weaker than the claim in section 1. (1) SC9 picks f as the feature with the largest total mass, and the control must be a different active feature within 0.5x-2x of that mass (05 section 8). Because f is the maximum, a qualifying g will often not exist, so the third row will read 'No comparable feature in this frame' in the very shot that is supposed to prove specificity. (2) 'Top-mass feature hurts more than a random feature in >= 80% of images' only shows that big features matter more; it does not show that a labelled feature drives a related class. Fix: match the control on removed L2 norm per patch rather than mass ratio, and add a guaranteed fallback control (a random unit direction with the same per-patch coefficients, as spike A's tail test already used) so the row is never empty. Report in `causal.json`: control-available rate, median probability drop for f vs control, top-1 flip rate, and the same numbers for the 30 owner-curated demo features. State SC9 in the writeup as an effect size with its distribution, not only a win rate."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/01-product.md",
+      "finding": "The causal view is specified as live-only from the inspector (F6: 'Ablate ... opens S5 on the live camera'), which makes it hard to demo. Leaving a frozen frame for live usually lands in S5 `inactive`. Three softmax rows from a hand-held camera will jitter and reorder, and nothing in 05 section 8 stabilises the readout beyond the 2 s control hold. ImageNet linear-head confidence on cluttered desk scenes is often low, so the scripted 'computer keyboard 0.82 -> 0.21' needs object-centred close-ups. Fix: when Ablate is opened from S2, keep the frozen frame and compute the readout on that still (S5 already works on sample photos), with a 'Go live' control. In live mode, pin the three class rows to the original's top 3 for at least 1 s and apply a ~250 ms EMA to probabilities. Add to the w3 scene prep that demo scenes are chosen where original top-1 is >= 0.6. Record the causal video shot from freeze-then-ablate so numbers are stable and reproducible."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/01-product.md",
+      "finding": "Matryoshka zoom is a never-cut Innovation pillar with no success criterion, no risk entry and no offline check, so nothing shows that changing level produces a visible change. Levels are cumulative (Fine = all features) and the rail ranks by score. G0 features are the most frequent and strongest, so at Fine the rail and Map may stay dominated by the same coarse features and the control may appear to do almost nothing. Labels come from fixed 6x6-patch crops with one boxed patch (03 section 8.1), which biases coarse features towards texture labels ('fur') that are indistinguishable from fine ones. Fix: (1) Add SC12 measured after R1, e.g. on 200 Open Images images the median Jaccard between the Coarse and Fine top-5 rails is <= 0.4 and Map region count rises with level; report EV_512/2048/8192 next to it. (2) Make the rail level-aware: at level m reserve at least 3 of 5 slots for the newest group (or rank by score within the newest group first), while the inspector stays cumulative and grouped. (3) For G0/G1 labelling, also give the VLM 4 full images with the feature's activation mask outlined so whole-object features get object labels. (4) Add a risk row whose fallback is reframing the control as 'Detail' with exclusive bands. (5) Run `demo-image` at all three levels on 5 photos in the 12/5 M1 review."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/09-schedule.md",
+      "finding": "The cut order cannot absorb a real slip. Items 1-5 (drag-and-drop, rotor, hold-to-compare, the S3 level filter, the Strong preset) save hours each. The first cut worth a day or more is item 6, and the next is dropping the Mac target entirely. R14 says 'apply the next cut-order item' per missed day, which will not recover a day. The largest optional surfaces are not listed at all: the S3 browser with search and 'Find in camera', the bespoke Mac sidebar layout, S0 intro, the three-preset Settings, debug log export, and per-crop long-press attribution. Fix: rewrite as day-sized tiers. Tier A (cut at the first slip, ~2 days total): the bespoke Mac layout (use the phone layout in a window), Mac still-image input, the VoiceOver rotor, stabiliser presets as a user setting (ship one tuned preset), debug log export (show raw Jaccard and rail changes per 5 s in the HUD instead). Tier B (~2 days): S3 browser and search (S4 stays reachable from inspector and rail), held-out detection scoring, S0 intro (first launch goes straight to S1 with a one-line explainer). Tier C: the Mac target. Put an effort estimate next to each item."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/05-app-runtime.md",
+      "finding": "The Mac target is scheduled too late and scoped too large for one day. Section 10 calls it 'also the development target for quick UI iteration', but w1-app leaves it as a stub and w3-app builds it on 12/15 only: a separate sidebar layout, Settings scene, camera picker, mirrored hit testing, sandbox, drag-and-drop, Open Image, plus signing or notarisation and a manual check. That is three days before video capture, and it is the last item in the cut order, so it will be half-done and cut exactly when time is shortest. It is also the main answer for judges who cannot install the iPhone app (G5, R13). Fix: create `LiveScopeMac` in w1-app T1 as the same SwiftUI screens in a fixed-size window using the iPhone layout, with a webcam source, mirroring and sample photos. Unit tests already run on macOS, so it stays building every week at near-zero cost and gives the owner a no-phone smoke check. Drop the sidebar redesign and still-image input from the baseline (Tier A above). Move the signing and notarisation dry run to week 2 so distribution is proven before M3."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/08-demo-and-writeup.md",
+      "finding": "The video is under-invested and back-loaded. Presentation is 15 points directly, and because almost no judge will install the app, the video carries the evidence for the other 85. The Remotion project, capture, edit, approval stills, render, writeup and README all happen 12/18-12/20, after feature freeze, with one capture session and no rehearsal. The shot order also puts the two Innovation moments at 1:05 and 1:30, behind 15 s of HUD close-up, so a judge who stops at 45 s sees a heatmap app. Captions-only also has to explain SAEs to non-specialists. Fix: (1) Build the Remotion skeleton (stage, captions, timing) in week 2 with placeholder footage from the Mac build or simulator sample mode; the ml worker is idle after 12/16 and can produce figures. (2) Do a rehearsal capture on the 12/11 and 12/16 device checks; shots 1-5 and 7 do not need the causal view. (3) Reorder: a 0:00-0:20 cold open with the ablation result, then live map, tap inspector, zoom, causal in full with the control, then numbers as one 5 s card, then Mac and repo. (4) During the 12/11 device check, measure whether iOS screen recording drops the HUD fps."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/07-verification.md",
+      "finding": "The snapshot strategy (SC10, the main automated proxy for Completeness and Polish) will not capture the main screen. Snapshots are 'rendered off-screen with ImageRenderer', but ImageRenderer does not render UIKit/AppKit-backed views such as the `MTKView` wrapper and draws a placeholder instead. Every S1 and S5 snapshot would therefore lack the camera frame and overlay. System sheets (S2, S3) are also not composed by ImageRenderer. Separately, reference images are said to live under `docs/plans/livescope-w{1,2,3}-app.shots/`, three different folders, so the 'test fails if a state has no reference' rule has no single location to check. Fix: give `FrameRenderer` an offscreen render-to-texture path returning a CGImage. In snapshot hosting, replace the MTKView wrapper with an `Image` of that render (unit-test the shader output separately on fixture textures). Snapshot sheet content views directly. Add a debug launch argument (e.g. `-livescopeState frozen`) so `xcrun simctl io booted screenshot` can capture fully composed screens for the owner's review sheet. Keep references in one place (`app/Packages/LiveScopeKit/Tests/__Snapshots__/`) and only copy a contact sheet into the plan's shots folder."
+    },
+    {
+      "severity": "major",
+      "file": "docs/plans/livescope-w1-app.md",
+      "finding": "There is no visual-design checkpoint anywhere in the plans, although polish is 25 points and goal G4 is 'a finished instrument, not a debug view'. Screens are implemented straight from the prose in 01 section 7. 'Design tokens' appear only as a module bullet in 02. The owner's first look at the composed UI with real data on the phone is 12/11. The owner's own global rules require a taste pass (house-style, then apple-native-ui and apple-design) before building user-facing work. Fix: add a w1-app task after T5, 'visual direction': tokens (type scale, spacing, 5-hue Map palette, chip and rail metrics, overlay colour map), one composed S1 `live` plus S2 mock rendered from the fixture as light and dark stills, and the same for the Mac window, delivered for owner approval by 12/2 alongside the first device install. Make w2-app screens depend on the approved tokens. Add an owner 'feel check' line (rail readability at arm's length, overlay strength, tap target comfort) to each on-device script."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/09-schedule.md",
+      "finding": "The deadline and rules text is stale now that the owner has confirmed the official Devpost page. 09 section 5 question 1 and 10-risks R15 ('unknown / high') still treat the date and rubric as unverified. 08's header says the only public source is startupgrantsindia.com and carries a [verify]. 01 sections 2 and 4 and CLAUDE.md name the rubric lines 'Originality' and 'Demo', whereas the official names are 'Innovation' (25) and 'Presentation' (15). Fix: close question 1 and R15 with a change-log entry citing https://arbiter-hacks-v1.devpost.com/. Rename the rubric columns to Technical Execution / Innovation / Completeness and Polish / Presentation. Restate the required deliverables (public repo, 2-3 min video, writeup) in 08 without the [verify]."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/03-ml-pipeline.md",
+      "finding": "The week-1 gate depends on week-2 code. Section 6 defines the dead fraction (gate SC4, checked in w1-ml T9) as zero activations 'across the full Open Images val statistics pass (10.6M tokens)' and evaluates on '2,000 Open Images val images'. But `data/openimages.py` and `stats.py` are w2-ml T1, and R1's work list in 09 section 3 downloads COCO only. Fix: either define the SC4 dead fraction on the 512k held-out COCO tokens plus the training-time dead tracker and report the Open Images number later as informational, or (preferred, consistent with the R1 finding) move the Open Images listing into w1-ml and add its download to R1's list and disk estimate."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/04-model-contract.md",
+      "finding": "The thumbnail budget does not close and contradicts the screens. Section 4's own arithmetic gives ~87 MB against a 40 MB cap. The stated remedy (quality 65, 4 thumbnails for shown labels) still gives about 22k thumbnails x ~2.5 KB = ~55 MB. Meanwhile 01 promises 'Example grid: up to 12 crops' in S4 and '4 example crops' on every S2 row and in S5 `inactive`, while unlabelled features carry only 2. Fix: choose one consistent set, e.g. 80 px thumbnails at quality 60 (~1.6 KB), 4 per shown label and 2 otherwise (~35 MB). Change S4 to 'up to 4 (2 if unlabelled)' and S2 rows to 2 inline crops. Alternatively raise the catalog budget to ~90 MB, since models (~50 MB) plus catalog still fit SC11's 150 MB. Verify real JPEG sizes on the R1 subset."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/plans/livescope-w1-app.md",
+      "finding": "T7 has `project.yml` add `app/Artifacts/` 'as bundle resources', while 04 section 1 and 05 section 3 assume Xcode compiles the `.mlpackage` files to `.mlmodelc`. A package copied as a plain resource or folder reference is not compiled, and `MLModel(contentsOf:)` then fails or forces a runtime `compileModel` step. Models loaded from the app bundle also have to be handed into `LiveScopeEngine` (a SwiftPM module) by URL. Fix: state in T7 that the three `.mlpackage` files go in the app target's Sources (compile) phase, or that `fetch-artifacts.sh` runs `xcrun coremlcompiler compile` and copies `.mlmodelc`. State that the app target passes model URLs into `FeatureEngine`/`CausalEngine`. Add an acceptance check that the built `.app` contains three `.mlmodelc` directories. [Verify xcodegen's default build phase for .mlpackage.]"
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/01-product.md",
+      "finding": "SC5 and SC6 measure the wrong population for what users see. Both are scored on 50 random eligible features with a 60% bar, but the rail and inspector show only `labelShown` features, weighted by how often they fire, and the video shows curated ones. A 60% pass could still leave visibly wrong labels on screen; it could equally fail while the shown set is fine. Fix: keep SC5 as is for the writeup's honest number. Add SC6b: among shown-label features in the review sample and the 30 demo candidates, >= 85% judged correct, and use it to calibrate the 0.75 confidence threshold. Have `review build` sample frequency-weighted as well as uniformly."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/09-schedule.md",
+      "finding": "The owner's photos arrive too late. They are due 12/13 (question 6), but they are the natural fixtures for sample mode from w1, the input for choosing demo scenes from the causal eval, and the material for the M1 early look. Until then w1-ml uses '4 photos generated locally + 4 noise' and the app uses stub imagery. Fix: ask the owner for 6-12 quick phone photos of the intended demo scenes by 12/2 (same session as the first device install). Use them for parity tests, sample mode, the R1 early look and causal scene selection. The 12/13 shoot becomes an optional re-shoot of the final 12."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/03-ml-pipeline.md",
+      "finding": "Several pieces are heavier than the measured facts justify. (1) Full kill-and-resume with bit-identical loader position and RNG (03 section 5, w1-ml T5 test) protects a run that spike B puts at 11-30 minutes; periodic model-only checkpoints and a rerun are enough. (2) `extract.py` sharded fp16 storage exists only for a 512k-token eval set; a single `.npy` suffices. (3) Debug-log export, share sheet and AirDrop for SC7/SC8 can be replaced by on-device counters shown in the HUD. (4) Three user-selectable stabiliser presets can be one tuned preset plus Off in debug. (5) Per-crop long-press attribution can be replaced by a credits list in About and the README, which satisfies CC BY 2.0; `attributions.json` stays. Removing these frees roughly 1.5-2 agent-days and review time for the early-validation and video work above."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/10-risks.md",
+      "finding": "Two fallbacks are not executable as written. R1's last step ('process every second frame and keep display at camera rate', also in 05 section 9) contradicts ADR-015 and 05 section 4, which draw only analysed frames. Either the display drops to 15 fps or un-analysed frames are drawn under a stale overlay; state which (recommended: draw every camera frame with the last overlay only in this fallback, and note the misalignment). R1's 'read layer 9' needs a layer-9 SAE, but R1 trains only layers 10 and 11. Make it explicit that rental R1 must not start until the 12/2 stub device result (SC1) is in, and that a latency failure changes which layers R1 trains."
+    },
+    {
+      "severity": "nit",
+      "file": "docs/design/08-demo-and-writeup.md",
+      "finding": "Stale or loose wording. Writeup outline item 3 still says 'fused Core ML head with in-graph top-k', which ADR-018 replaced with the ANE encoder plus CPU top-k. 01 F1 describes 'a looping 3 s preview still' (a still cannot loop; pick a still or a 3 s loop). The plans' test destination is 'iPhone 17' while snapshots are specified at 'iPhone 16 Pro size'. Goal G3's 'no public SAE viewer does live' is an unverified prior-art claim; do a quick search before it goes into the writeup, or phrase it as 'to our knowledge'. Shot 3's draft caption '30 fps' should read from the take, since the gate is 20 fps."
+    },
+    {
+      "severity": "nit",
+      "file": "docs/design/08-demo-and-writeup.md",
+      "finding": "For judges who run nothing, `uv run livescope demo-image` (a torch install, a weights download and the release set) is a high bar and will rarely be used. Add a committed `docs/gallery/` generated by that same CLI: the 12 sample photos at three levels plus their causal tables with the control row, about 2-3 MB of PNGs. Embed 3-4 of them at the top of the README under the video link. Keep the CLI as the reproducibility path."
+    }
+  ],
+  "lessons": [
+    {
+      "rule": "Schedule the first measurement of every never-cut claim at the earliest point its inputs exist, not in the milestone where its UI is built.",
+      "evidence": "SC9 (causal) and the zoom and interpretability checks need only the R1 checkpoints from 12/4, but are first measured 12/8-12/10; the UI depending on them is built 12/6-12/14."
+    },
+    {
+      "rule": "When a spike moves a tensor out of app reach (here: z is never copied into Swift), re-check every downstream feature that silently assumed full access.",
+      "evidence": "After ADR-018 the ablation and 'Find in camera' Spotlight work from truncated 8/8/16 slots and `featureMax`, which contradicts the exactness claim in 06 section 3."
+    },
+    {
+      "rule": "Size cut-order items in days and include the largest optional surfaces; a list of hour-sized cuts gives false schedule safety.",
+      "evidence": "09 section 4 items 1-5 save hours each while the S3 browser, bespoke Mac layout, intro and settings presets are not listed."
+    }
+  ],
+  "needsManualCheck": [
+    "iPhone 16 Pro: SC1/SC2 latency and fps with the stub on 12/2, before R1 is started (a failure changes which layers R1 trains).",
+    "iPhone 16 Pro: first-launch ANE compile time and whether later launches hit the cache.",
+    "iPhone 16 Pro: cost of the encoder-to-top-k z handoff, and of reading single z columns for exact ablation and Spotlight.",
+    "iPhone 16 Pro: HUD fps and thermal state while iOS screen recording is on (affects the '30 fps' caption and take length).",
+    "Owner eyeball of the unlabelled contact sheets for layer 10 vs 11 and of 5 photos at Coarse/Mid/Fine at the 12/5 M1 review, if the R1 early-validation change is adopted.",
+    "Causal view on 3 real demo scenes: original top-1 >= 0.6, control row present, numbers stable on the frozen frame.",
+    "Mac build: first-launch experience on a second Mac (Gatekeeper prompt, camera permission, ANE compile wait) once the signing route is chosen.",
+    "This review ran no builds, tests or web checks. The ImageRenderer limitation is from Apple's documented behaviour and the xcodegen .mlpackage build phase is unverified; neither was reproduced here."
+  ],
+  "openQuestions": [
+    "1. Adopt the R1 early-validation change (causal eval, zoom check and unlabelled contact sheets for both layers by the 12/5 gate; interim real catalog to the app on 12/6)? Recommended: yes. It adds ~1 day of w1-ml work and needs Open Images val (or a 5k subset) one week earlier.",
+    "2. Mac target scope: phone layout in a window built from w1 (recommended), the bespoke sidebar layout on 12/15 as designed, or no Mac target?",
+    "3. Do you have a paid Apple Developer account? It decides Mac notarisation (09 question 3) and whether the iPhone build expires after 7 days (free provisioning), which matters for the 12/18 capture.",
+    "4. Video: captions only as designed, or a short voice-over by you? Recommended: captions plus an optional VO decided at the 12/16 rehearsal. Also confirm reordering the video to open with the ablation result.",
+    "5. Causal view behaviour: compute on the frozen frame when opened from the inspector, with a 'Go live' control (recommended), or live-only as designed?",
+    "6. Rail at Mid/Fine: reserve slots for the newest group so the level change is visible (recommended), or keep the purely cumulative ranking?",
+    "7. Accept the rewritten day-sized cut order (Tier A: bespoke Mac layout, Mac still input, rotor, preset setting, log export; Tier B: S3 browser, held-out scoring, S0 intro; Tier C: Mac target)? Which of these do you consider untouchable?",
+    "8. Can you shoot 6-12 rough photos of the intended demo scenes by 12/2 instead of 12/13?",
+    "9. Devpost rules not covered by the facts given: the official start of the build period (first commit is 2026-11-28), any video hosting or length enforcement, and whether a public release asset (models plus catalog, ~100 MB) is acceptable alongside the repo. Please confirm from the rules tab.",
+    "10. Thumbnail budget: smaller thumbnails (80 px, 4 per shown label, ~35 MB; recommended) or a larger catalog budget (~90 MB) to keep 6 per feature?"
+  ]
+}
