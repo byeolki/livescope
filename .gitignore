@@ -1,0 +1,22 @@
+.DS_Store
+# Swift / Xcode
+build/
+DerivedData/
+*.xcodeproj/
+.build/
+.swiftpm/
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+ml/.cache/
+# Large artifacts
+data/
+runs/
+checkpoints/
+*.mlpackage/
+*.mlmodelc/
+*.safetensors
+*.pt
+*.npy
