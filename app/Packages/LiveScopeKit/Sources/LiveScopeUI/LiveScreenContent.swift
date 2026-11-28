@@ -54,6 +54,12 @@ public struct LiveScreenContent {
     public var gridSide = PatchGrid(inputSize: 224).side
     /// The Matryoshka level shown by the level control.
     public var level: MatryoshkaLevel = .fine
+    /// Debug builds: SC7/SC8 counters under the HUD.
+    public var counters: StabilityCounters?
+    /// S1 `thermalReduced` / `thermalPaused` line over the camera.
+    public var thermalNotice: ThermalNotice?
+    /// S1 `noFeatures`: the rail has been empty for over a second.
+    public var isNothingStandingOut = false
     /// Display mirroring (Mac webcam); hit testing un-mirrors taps.
     public var isMirrored = false
 

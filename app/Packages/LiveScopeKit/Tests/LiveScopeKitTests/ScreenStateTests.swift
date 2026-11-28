@@ -2,6 +2,10 @@ import LiveScopeCore
 import Testing
 
 struct ScreenStateTests {
+    @Test func `after w2 the allowlist holds exactly the S0, S5 and S6 states`() {
+        #expect(ScreenState.pendingStates == Set(ScreenState.allCases.filter { [.intro, .causal, .settings].contains($0.screen) }))
+    }
+
     @Test func `allowlist holds every state not yet snapshotted`() {
         #expect(ScreenState.pendingStates.count == ScreenState.allCases.count - ScreenState.snapshottedStates.count)
         #expect(ScreenState.pendingStates.isDisjoint(with: ScreenState.snapshottedStates))

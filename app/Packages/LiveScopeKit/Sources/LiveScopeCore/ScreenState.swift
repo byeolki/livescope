@@ -68,16 +68,17 @@ public enum ScreenState: String, CaseIterable, Sendable {
         }
     }
 
-    /// States allowed to lack a snapshot reference, staged per plan (07 section 1): w2-app shrinks it to the S0,
-    /// S5 and S6 states; w3-app empties it.
+    /// States allowed to lack a snapshot reference, staged per plan (07 section 1): after w2-app only the S0, S5
+    /// and S6 states; w3-app empties it.
     public static let pendingStates: Set<ScreenState> = Set(allCases).subtracting(snapshottedStates)
 
     /// States built and snapshotted so far: the six w1 S1 states, then S1 `frozen` and S2 (w2-app T4), S3 and
-    /// S4 (T6).
+    /// S4 (T6), and the remaining S1 states (T7).
     public static let snapshottedStates: Set<ScreenState> = [
         .liveLoadingModel, .liveLive, .liveCameraDenied, .liveCameraUnavailable, .liveModelError, .liveSampleMode,
         .liveFrozen, .inspectorDefault, .inspectorEmpty, .inspectorFrozenSample,
         .browserDefault, .browserNoResults, .browserCatalogMissing,
         .featureDetailDefault, .featureDetailUnlabelled, .featureDetailDense,
+        .liveNoFeatures, .liveThermalReduced, .liveThermalPaused,
     ]
 }

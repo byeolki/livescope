@@ -73,10 +73,20 @@ public struct LiveScreen: View {
             VStack(alignment: .leading, spacing: Tokens.Space.xs) {
                 topBar
                 if let statistics = content.statistics {
-                    HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog)
+                    HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
                         .padding(.horizontal, Tokens.Space.xs)
                         .padding(.vertical, 2)
+                        .background(hudBackground.fill(Palette.overCamera))
+                }
+                // Shown whether or not the HUD is on (01 section 7, `thermalReduced`).
+                if let notice = content.thermalNotice, isInspectable {
+                    Label(notice.text, systemImage: notice == .paused ? "pause.circle" : "thermometer.medium")
+                        .font(Tokens.TypeScale.label)
+                        .foregroundStyle(Palette.overCameraText)
+                        .padding(.horizontal, Tokens.Space.s)
+                        .padding(.vertical, Tokens.Space.xxs + 2)
                         .background(Capsule().fill(Palette.overCamera))
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
             }
             .padding(.horizontal, Tokens.Space.m)
@@ -92,6 +102,13 @@ public struct LiveScreen: View {
     private func inspect(at location: CGPoint, square: CGRect) {
         guard isInspectable, let patch = grid.patchIndex(at: location, in: square, isMirrored: content.isMirrored) else { return }
         actions.inspect(patch)
+    }
+
+    /// A capsule for the one-line HUD; a rounded rectangle once the debug counters add a second line.
+    private var hudBackground: AnyShape {
+        content.counters == nil
+            ? AnyShape(Capsule())
+            : AnyShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
     }
 
     private func topBarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -159,7 +176,15 @@ public struct LiveScreen: View {
         case .loadingModel(let step, let isFirstLaunch):
             message(title: "Preparing the model for this phone…", detail: stepText(step) + (isFirstLaunch ? "\nThis happens once." : ""))
         case .live:
-            rail
+            if content.isNothingStandingOut {
+                Text(NoFeaturesNotice.text)
+                    .font(Tokens.TypeScale.label)
+                    .foreground(Palette.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Rail.chipHeight, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                rail
+            }
         case .cameraDenied:
             message(title: "Camera access is off", detail: "LiveScope needs the camera to show what the model sees. Allow it in Settings, or try the sample photos.")
             buttons(quiet: ("Try sample photos", actions.trySamplePhotos), primary: ("Open Settings", actions.openSettings))

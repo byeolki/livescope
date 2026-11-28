@@ -30,7 +30,8 @@ struct LiveScreenSnapshotTests {
             let renderer = try? OffscreenFrameRenderer(
                 pixelSize: CGSize(width: size.width * scale, height: size.height * scale),
                 colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
-            return try? renderer?.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: state == .liveLoadingModel ? nil : fixture.map))
+            let showsMap = state != .liveLoadingModel && state != .liveNoFeatures
+            return try? renderer?.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: showsMap ? fixture.map : nil))
         }
         }
         return LiveScreen(content: content, frame: frame, insets: phoneInsets)

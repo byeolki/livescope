@@ -38,6 +38,7 @@ public final class LiveViewModel {
     private var loadTask: Task<Void, Never>?
     private var lastHUDUpdate: Double = 0
     private var lastRailUpdate: Double = 0
+    private var railEmptySince: Double?
     private var presenter: RailPresenter?
     /// The newest analysed frame and its camera buffer; while frozen, the frame under inspection (its `z` stays alive).
     private var latestAnalysis: FrameAnalysis?
@@ -286,6 +287,24 @@ public final class LiveViewModel {
         lastRailUpdate = now
         let items = presenter.railItems()
         if content.rail != items { content.rail = items }
+        updateNothingStandsOut(isRailEmpty: items.allSatisfy { $0 == nil }, at: now)
+        if configuration.showsDebugCounters {
+            content.counters = StabilityCounters(
+                meanRawJaccard: presenter.stabilizer.meanRawJaccard, recentRailChanges: presenter.stabilizer.recentRailChanges)
+        }
+    }
+
+    /// S1 `noFeatures`: the line appears once the rail has been empty for over a second.
+    private func updateNothingStandsOut(isRailEmpty: Bool, at now: Double) {
+        guard isRailEmpty else {
+            railEmptySince = nil
+            if content.isNothingStandingOut { content.isNothingStandingOut = false }
+            return
+        }
+        let since = railEmptySince ?? now
+        railEmptySince = since
+        let isShown = now - since > NoFeaturesNotice.delay
+        if content.isNothingStandingOut != isShown { content.isNothingStandingOut = isShown }
     }
 
     private func updateHUD(_ statistics: EngineStatistics) {
@@ -324,6 +343,11 @@ public final class LiveViewModel {
             for await level in ThermalMonitor.levels() {
                 guard let self else { break }
                 await self.engine?.setThermal(level)
+                self.content.thermalNotice = switch ThermalPolicy.rate(for: level) {
+                case .everyFrame: nil
+                case .everySecondFrame: .reduced
+                case .paused: .paused
+                }
             }
         }
     }
@@ -338,6 +362,7 @@ public final class LiveViewModel {
         content = fixture?.content(for: state, samplePhotos: content.samplePhotos, showsHUD: configuration.showsHUD)
             ?? FixtureContent.content(for: state, samplePhotos: content.samplePhotos, rail: content.rail, showsHUD: configuration.showsHUD)
         guard let fixture, state != .liveCameraDenied, state != .liveCameraUnavailable, state != .liveModelError else { return }
-        renderer?.render(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: state == .liveLoadingModel ? nil : fixture.map))
+        let showsMap = state != .liveLoadingModel && state != .liveNoFeatures
+        renderer?.render(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: showsMap ? fixture.map : nil))
     }
 }

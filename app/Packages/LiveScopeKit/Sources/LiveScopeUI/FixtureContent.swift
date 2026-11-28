@@ -85,6 +85,15 @@ public struct FixtureContent {
             content.inspection = inspection(patch: busiestPatch, level: .fine, isSample: true)
         case .inspectorEmpty:
             if let empty = emptyPatch { content.inspection = inspection(patch: empty.patch, level: empty.level, isSample: false) }
+        case .liveNoFeatures:
+            content.rail = Array(repeating: nil, count: FeatureStabilizer.railCount)
+            content.isNothingStandingOut = true
+        case .liveThermalReduced:
+            content.thermalNotice = .reduced
+            content.statistics = content.statistics.map { EngineStatistics(framesPerSecond: 15, modelP50: $0.modelP50, modelP95: $0.modelP95, thermal: .serious) }
+        case .liveThermalPaused:
+            content.thermalNotice = .paused
+            content.statistics = content.statistics.map { EngineStatistics(framesPerSecond: 0, modelP50: $0.modelP50, modelP95: $0.modelP95, thermal: .critical) }
         default:
             break
         }

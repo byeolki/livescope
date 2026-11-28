@@ -11,6 +11,8 @@ public struct LaunchConfiguration: Sendable {
     /// The catalog the fixture analysis was recorded with (the stub's), bundled apart from the app's catalog.
     public var fixtureCatalogDirectory: URL?
     public var showsHUD: Bool
+    /// Debug builds: SC7/SC8 counters under the HUD (05 section 5.5).
+    public var showsDebugCounters = false
     /// From `-livescopeState <state>`: open this state directly with fixture data (05 section 4).
     public var launchState: ScreenState?
 
