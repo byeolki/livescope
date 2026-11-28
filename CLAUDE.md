@@ -10,10 +10,11 @@ Read `docs/design/livescope-design.md` before changing anything. It holds the de
 - `docs/design/`: design (source of truth). `docs/plans/`: one plan and one report per handoff.
 
 ## Sessions
-Paseo project LiveScope has three workspaces, each with one standing session:
+Paseo project LiveScope has four workspaces, each with one standing session:
 
 | Workspace | Session | Checkout | Owns |
 |-|-|-|-|
+| aside | `livescope-aside` (Aside provider, `role=owner-liaison`) | `docs/` (read-mostly) | talking with the owner, planning, review |
 | conductor | `livescope-conductor` (`role=conductor`) | main checkout | planning splits, merges, status |
 | ml | `livescope-ml` (`role=worker`, `area=ml`) | worktree, branch `work/ml` | `ml/` |
 | app | `livescope-app` (`role=worker`, `area=app`) | worktree, branch `work/app` | `app/` |
