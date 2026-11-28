@@ -227,8 +227,9 @@ CATALOG_JSON_ESTIMATE = 2_600_000
 
 
 def build_interim(set_dir: Path, stats_dir: Path, crops_dir: Path, metrics: dict, attributions_by_id: dict[str, dict],
-                  out_dir: Path) -> dict:
-    """Interim catalog (real thumbnails, no labels, `interim: true`) for a trained or stub set."""
+                  out_dir: Path, labels: dict[int, dict] | None = None) -> dict:
+    """Interim catalog (real thumbnails, no labels, `interim: true`) for a trained or stub set; with `labels`
+    ({feature: {label, consistency, confidence, shown}}) the labelled catalog (`interim: false`)."""
     import pyarrow.parquet as pq
 
     from livescope_ml.checkpoint import WEIGHTS, load_sae, sae_id
@@ -258,6 +259,12 @@ def build_interim(set_dir: Path, stats_dir: Path, crops_dir: Path, metrics: dict
     features = [FeatureEntry(id=f, group=int(group_of[f]), frequency=float(stats["frequency"][f]),
                              scale=float(stats["scale"][f]), dense=bool(stats["frequency"][f] > DENSE_FREQUENCY))
                 for f in range(cfg.d_sae)]
+    for f in features:
+        entry = (labels or {}).get(f.id)
+        if entry and entry.get("label") and not f.dead:
+            f.label, f.label_source = entry["label"], "vlm"
+            f.confidence, f.consistency = entry.get("confidence"), entry.get("consistency")
+            f.label_shown = bool(entry.get("shown"))
     # A feature that fired but has no rendered thumbnail (its images failed to load) cannot meet its tier; it is
     # written as dead so the app never shows it, and the count is reported so it is not silent.
     no_thumbs = [f.id for f in features if f.frequency > 0 and f.id not in available]
@@ -268,11 +275,12 @@ def build_interim(set_dir: Path, stats_dir: Path, crops_dir: Path, metrics: dict
     step, tried = fit_ladder(features, available, fixed)
     header = CatalogHeader(
         sae_id=sae_id(set_dir / WEIGHTS), d_sae=cfg.d_sae, groups=cfg.groups, slots=cfg.slots, layer=cfg.layer,
-        interim=True, thumb_tiers={"shown": step["shown"], "other": step["other"]},
+        interim=labels is None, thumb_tiers={"shown": step["shown"], "other": step["other"]},
         metrics={"ev": [round(float(v), 4) for v in metrics["ev"]], "l0": round(float(metrics["l0"]), 3),
                  "dead": round(float(metrics["dead"]), 4)},
     )
     sizes = write_bundle(out_dir, header, features, sae.decoder_raw_space().detach().numpy(), attributions)
     return {"sizes": sizes, "total": sum(sizes.values()), "ladder": tried, "chosen": step,
+            "labelled": sum(f.label_source == "vlm" for f in features), "shown": sum(f.label_shown for f in features),
             "features_with_thumbs": sum(bool(f.thumbs) for f in features),
             "fired_without_thumbnail_written_dead": len(no_thumbs)}

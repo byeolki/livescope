@@ -16,7 +16,7 @@ PATCHES_PER_VIEW = 128
 
 @dataclass(frozen=True)
 class StreamConfig:
-    buffer_tokens: int = 4_000_000
+    buffer_tokens: int = 4_001_792  # ~4M tokens, a whole number of 4,096-token batches
     batch_tokens: int = 4096
     patches_per_view: int = PATCHES_PER_VIEW
     views_per_forward: int = 64

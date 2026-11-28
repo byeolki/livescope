@@ -11,7 +11,7 @@ mkdir -p "$RUNS"
 stamp() { echo "[$(date -u +%H:%M:%S)] $*"; }
 
 stamp "train layers 10 and 11 ($TOKENS tokens)"
-$LS train --coco "$COCO" --layers 10 11 --out "$RUNS" --tokens "$TOKENS" --workers 28
+$LS train --coco "$COCO" --layers 10 11 --out "$RUNS" --tokens "$TOKENS" --workers "${WORKERS:-40}"
 
 for L in 10 11; do
   R="$RUNS/L$L"

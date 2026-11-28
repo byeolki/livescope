@@ -4,8 +4,6 @@ import sys
 from pathlib import Path
 
 W2_ONLY = {
-    "label": "VLM labels for eligible features",
-    "score": "held-out detection scoring of labels",
     "demo-candidates": "rank demo feature candidates on owner photos",
     "gallery": "render docs/gallery from a release set",
 }
@@ -101,7 +99,9 @@ def example_images(args: argparse.Namespace):
         return folder_images(folder), {}
     subset = read_subset_csv(Path(args.subset))
     records = [r for r in getattr(subset, args.split) if image_path(folder, r.image_id).exists()]
-    images = [ExampleImage(r.image_id, lambda r=r: open_upright(image_path(folder, r.image_id), r.rotation))
+    from functools import partial
+
+    images = [ExampleImage(r.image_id, partial(open_upright, image_path(folder, r.image_id), r.rotation))
               for r in records]
     return images, {r.image_id: r.attribution() for r in records}
 
@@ -109,6 +109,7 @@ def example_images(args: argparse.Namespace):
 def add_stats_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--make-subset", metavar="IMAGE_INFO_CSV",
                    help="only write the seeded 5,500-image CC BY 2.0 subset CSV (--out FILE) and exit")
+    p.add_argument("--full", action="store_true", help="with --make-subset: every CC BY 2.0 image in the stats split")
     p.add_argument("--download", action="store_true", help="with --subset: fetch missing subset images into --images")
     p.add_argument("--sae", help="SAE run or set directory")
     p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
@@ -128,7 +129,9 @@ def run_stats(args: argparse.Namespace) -> int:
         print("livescope stats: --out is required", file=sys.stderr)
         return 2
     if args.make_subset:
-        subset = openimages.seeded_subset(openimages.read_image_info(Path(args.make_subset)), seed=args.seed)
+        records = openimages.read_image_info(Path(args.make_subset))
+        subset = (openimages.Subset(stats=records, causal=[]) if args.full
+                  else openimages.seeded_subset(records, seed=args.seed))
         openimages.write_subset_csv(subset, Path(args.out))
         print(f"wrote {args.out}: {len(subset.stats)} stats + {len(subset.causal)} causal images")
         return 0
@@ -225,6 +228,8 @@ def add_bundle_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--crops", help="crops directory with thumbs/")
     p.add_argument("--subset", help="Open Images subset CSV for attributions")
     p.add_argument("--metrics", help="metrics JSON (default: <set>/metrics.json)")
+    p.add_argument("--labels", help="label directory with labels.json and scores.json: write the labelled catalog")
+    p.add_argument("--threshold", type=float, default=0.75, help="confidence threshold for shown labels")
     p.add_argument("--out", help="output FeatureCatalog directory (default: <set>/FeatureCatalog)")
 
 
@@ -247,8 +252,9 @@ def run_bundle(args: argparse.Namespace) -> int:
             print(f"bundle FAIL: {error}", file=sys.stderr)
         print("bundle check passed" if not errors else f"bundle check failed ({len(errors)} errors)")
         return 1 if errors else 0
-    if not (args.interim and args.set and args.stats and args.crops):
-        print("livescope bundle: pass --check DIR, or --interim with --set, --stats and --crops", file=sys.stderr)
+    if not ((args.interim or args.labels) and args.set and args.stats and args.crops):
+        print("livescope bundle: pass --check DIR, or --interim/--labels with --set, --stats and --crops",
+              file=sys.stderr)
         return 2
     from livescope_ml.data.openimages import read_subset_csv
 
@@ -259,7 +265,19 @@ def run_bundle(args: argparse.Namespace) -> int:
         subset = read_subset_csv(Path(args.subset))
         attributions = {r.image_id: r.attribution() for r in subset.stats + subset.causal}
     out = Path(args.out) if args.out else set_dir / "FeatureCatalog"
-    summary = bundle.build_interim(set_dir, Path(args.stats), Path(args.crops), metrics, attributions, out)
+    labels = None
+    if args.labels:
+        from livescope_ml.label.score import label_shown
+
+        label_dir = Path(args.labels)
+        raw = json.loads((label_dir / "labels.json").read_text())["labels"]
+        scores = json.loads((label_dir / "scores.json").read_text())["scores"] if (label_dir / "scores.json").exists() else {}
+        labels = {}
+        for f, entry in raw.items():
+            conf = scores.get(f, {}).get("confidence")
+            labels[int(f)] = {**entry, "confidence": conf,
+                              "shown": label_shown(conf, entry.get("consistency"), args.threshold)}
+    summary = bundle.build_interim(set_dir, Path(args.stats), Path(args.crops), metrics, attributions, out, labels)
     print(json.dumps(summary, indent=1))
     errors = bundle.validate_bundle(out)
     for error in errors:
@@ -378,6 +396,98 @@ def run_demo_image(args: argparse.Namespace) -> int:
     return 0
 
 
+def add_label_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--sae", required=True, help="SAE run or set directory")
+    p.add_argument("--stats", required=True, help="full-validation stats directory")
+    p.add_argument("--subset", required=True, help="full Open Images subset CSV (stats split)")
+    p.add_argument("--images", required=True, help="Open Images image folder")
+    p.add_argument("--out", required=True, help="label directory (crops, grids, labels.json, scores.json)")
+    p.add_argument("--vllm-python", required=True, help="Python of the vLLM environment")
+    p.add_argument("--model", required=True, help="local VLM directory (Qwen3-VL-8B-Instruct)")
+    p.add_argument("--limit-features", type=int, default=None, help="only the first N eligible features (probe)")
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--seed", type=int, default=0)
+
+
+def _label_context(args: argparse.Namespace):
+    from livescope_ml.data.openimages import image_path, read_subset_csv
+    from livescope_ml.label.pipeline import ImageSource, eligible_features
+
+    features, groups_of = eligible_features(Path(args.stats))
+    if args.limit_features:
+        features = features[: args.limit_features]
+    subset = read_subset_csv(Path(args.subset))
+    folder = Path(args.images)
+    sources = {r.image_id: ImageSource(image_path(folder, r.image_id), r.rotation) for r in subset.stats
+               if image_path(folder, r.image_id).exists()}
+    return features, groups_of, sources
+
+
+def run_label(args: argparse.Namespace) -> int:
+    import json
+    import pickle
+
+    import pyarrow.parquet as pq
+
+    from livescope_ml.backbone import Backbone, grid_side, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.label import pipeline
+    from livescope_ml.label.vlm import SubprocessVLM
+    from livescope_ml.stats import ExampleImage
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    sae = load_sae(Path(args.sae))
+    features, groups_of, sources = _label_context(args)
+    examples = pq.read_table(Path(args.stats) / "top_examples.parquet").to_pydict()
+    grid = grid_side(sae.config.input_size)
+    rendered = pipeline.render_crops(examples, set(features), sources, grid, out, args.workers)
+    print(json.dumps({"eligible": len(features), "crops_rendered": rendered}), flush=True)
+
+    outline_pairs: dict[str, list[int]] = {}
+    for f, rank, image_id in zip(examples["feature"], examples["rank"], examples["image_id"]):
+        if f in set(features) and rank < pipeline.FULL_IMAGES and int(groups_of[f]) in pipeline.FULL_IMAGE_GROUPS:
+            outline_pairs.setdefault(image_id, []).append(int(f))
+    pool = set(pipeline.pool_image_ids(sorted(sources), args.seed))
+    ids = sorted(pool | set(outline_pairs))
+    from functools import partial
+
+    images = [ExampleImage(i, partial(pipeline.open_upright, sources[i].path, sources[i].rotation)) for i in ids]
+    backbone = Backbone(load_classifier(), sae.config.layer, sae.config.input_size)
+    active_sets, masks = pipeline.gpu_pass(backbone, sae, images, outline_pairs, pool, _device(args.device),
+                                           workers=args.workers)
+    with (out / "pool.pkl").open("wb") as f:
+        pickle.dump(active_sets, f)
+    requests = pipeline.write_label_inputs(features, groups_of, examples, sources, masks, sae.config.input_size, out)
+    vlm = SubprocessVLM(Path(args.vllm_python), Path(args.model), out / "vlm-labels")
+    print(json.dumps(pipeline.run_labels(vlm, requests, out)), flush=True)
+    return 0
+
+
+def run_score(args: argparse.Namespace) -> int:
+    import json
+    import pickle
+
+    from livescope_ml.backbone import grid_side
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.label import pipeline
+    from livescope_ml.label.vlm import SubprocessVLM
+
+    out = Path(args.out)
+    sae = load_sae(Path(args.sae))
+    features, groups_of, sources = _label_context(args)
+    labels = {int(k): v for k, v in json.loads((out / "labels.json").read_text())["labels"].items()}
+    features = [f for f in features if f in labels]
+    with (out / "pool.pkl").open("rb") as f:
+        active_sets = pickle.load(f)
+    vlm = SubprocessVLM(Path(args.vllm_python), Path(args.model), out / "vlm-scores")
+    summary = pipeline.run_scores(vlm, features, groups_of, labels, active_sets, sources,
+                                  grid_side(sae.config.input_size), out, args.seed)
+    print(json.dumps(summary), flush=True)
+    return 0
+
+
 def add_export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
     p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
@@ -440,7 +550,8 @@ def add_train_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--out", required=True, help="run directory (metrics.jsonl, checkpoints, sae.safetensors)")
     p.add_argument("--tokens", type=int, default=200_000_000, help="training tokens (default 200M)")
     p.add_argument("--batch-size", type=int, default=4096)
-    p.add_argument("--buffer-tokens", type=int, default=4_000_000, help="shuffle buffer size in tokens")
+    p.add_argument("--buffer-tokens", type=int, default=4_001_792,
+                   help="shuffle buffer size in tokens (a multiple of --batch-size; default ~4M)")
     p.add_argument("--norm-tokens", type=int, default=1_000_000, help="tokens used to fit the normalisation")
     p.add_argument("--max-seconds", type=float, default=None, help="stop early after this many seconds")
     p.add_argument("--layers", type=int, nargs="+",
@@ -553,6 +664,8 @@ def build_parser() -> argparse.ArgumentParser:
         ("export", "export Core ML models (or the contract stub set)"),
         ("bundle", "write or check the feature catalog bundle"),
         ("demo-image", "render an overlay image with top features and a causal table"),
+        ("label", "VLM labels for eligible features (crops, grids, vLLM, one retry)"),
+        ("score", "held-out detection scoring of labels (confidence)"),
     ):
         p = sub.add_parser(name, help=summary, description=summary)
         p.set_defaults(func=_todo(name))
@@ -578,6 +691,8 @@ COMMAND_ARGS = {
     "causal": (add_causal_args, run_causal),
     "zoom-check": (add_zoom_args, run_zoom),
     "demo-image": (add_demo_image_args, run_demo_image),
+    "label": (add_label_args, run_label),
+    "score": (add_label_args, run_score),
 }
 
 
