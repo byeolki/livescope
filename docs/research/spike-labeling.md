@@ -12,7 +12,7 @@ Check that labelling all 8,192 features with a VLM, plus scoring each label on h
 | Qwen2.5-VL-7B-Instruct | Apache-2.0 (https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) | yes | fallback; vLLM recipe with published throughput |
 | MobileCLIP as scorer | research-only weights (https://raw.githubusercontent.com/apple/ml-mobileclip/main/LICENSE_MODELS) | - | dropped (ADR-008) |
 
-The bf16 weights of an ~8-9B model take about 17-18 GB [verify exact parameter count], leaving ~12 GB of the 5090's 32 GB (https://techpowerup.com/review/nvidia-geforce-rtx-5090-founders-edition) for KV cache; prompts are short (< 500 tokens), so a batch of 128+ concurrent sequences fits.
+The bf16 weights take 17.5 GB (8,767,123,696 parameters, confirmed by the 2026-11-28 verification review), leaving ~12 GB of the 5090's 32 GB (https://techpowerup.com/review/nvidia-geforce-rtx-5090-founders-edition) for KV cache; prompts are short (< 500 tokens), so a batch of 128+ concurrent sequences fits.
 
 ## Workload
 Eligible features (not dead, not dense, >= 24 example images): assume 7,000 of 8,192 (upper bound 8,192).
@@ -44,6 +44,14 @@ At vast.ai RTX 5090 prices of roughly $0.49-1.12/h, median ~$0.78/h on 2026-11-1
 Qwen3-VL-8B-Instruct via vLLM offline batch, temperature 0, in rental R2 right after `livescope stats`. No separate rental needed. If vLLM fails to load Qwen3-VL on the box's CUDA/driver, switch to Qwen2.5-VL-7B with the same prompts.
 
 ## Open [verify] items
-- Exact Qwen3-VL-8B parameter count and bf16 memory; tokens per image as counted by the real processor (vLLM's preprocessing differs slightly from `qwen_vl_utils`).
+- ~~Exact Qwen3-VL-8B parameter count and bf16 memory~~ closed 2026-11-28 (8.77B, 17.5 GB). Tokens per image as counted by the real processor (vLLM's preprocessing differs slightly from `qwen_vl_utils`).
 - Measured req/s on the 5090 with our prompts (first 500 features, then extrapolate).
 - vLLM and CUDA versions on the rented image support the 5090 (Blackwell, sm_120).
+
+## Addendum after the design review (2026-11-28, conductor)
+
+The review round changed the scoring design (ADR-033) and added full-image grids for coarse features (ADR-026), so the workload grows:
+- Scoring: 16 crops per trial (8 held-out positives, 4 hard and 4 easy negatives) in a 512x512 grid of 128 px crops: 16 x 16 = 256 image tokens + ~110 text tokens, 2 trials per feature.
+- Labelling of G0 and G1 features (up to 2,048) adds a 512x512 grid of 4 outlined full images: +256 image tokens.
+- New totals on the same 7,000-feature basis: 7,000 x 362 + 2,048 x 256 + 14,000 x 366 = about **8.2M input tokens** (was 5.7M), output unchanged at ~0.35M.
+- Time scales roughly with input tokens: **0.7-2 GPU hours**; cost **$0.35-2.30**. R2 (<= 4 h, <= $5) still holds, together with full-validation stats and SC9b.
