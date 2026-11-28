@@ -20,27 +20,39 @@ struct CatalogTests {
         #expect(catalog.features.allSatisfy { $0.group == SlotLayout.contractV1.group(ofFeature: $0.id) })
     }
 
-    @Test func `thumbnail counts follow thumbTiers`() {
-        for feature in catalog.features {
-            let isDead = feature.frequency == 0
-            let expected = isDead ? 0 : feature.labelShown ? catalog.thumbTiers.shown : catalog.thumbTiers.other
-            #expect(feature.thumbs.count == expected, "feature \(feature.id)")
-        }
+    @Test func `fixture bundle passes every tier, offset, JPEG and credit rule`() throws {
+        let bundle = try CatalogBundle.load(from: Self.catalogDirectory)
+        #expect(bundle.problems().isEmpty, "\(bundle.problems().prefix(5))")
+        #expect(bundle.classes.count == 1000)
     }
 
-    @Test func `thumbnail offsets point at JPEG data`() throws {
-        let thumbs = try Data(contentsOf: Self.catalogDirectory.appending(path: "thumbs.bin"))
-        let attributions = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.catalogDirectory.appending(path: "attributions.json"))) as? [Any]
-        for thumb in catalog.features.flatMap(\.thumbs) {
-            #expect(thumb.offset + thumb.length <= thumbs.count)
-            #expect(thumbs[thumb.offset] == 0xFF && thumbs[thumb.offset + 1] == 0xD8, "offset \(thumb.offset) is not a JPEG")
-            #expect(thumb.attribution < (attributions?.count ?? 0))
-        }
+    @Test func `thumbnails are read by offset with their credit`() throws {
+        let bundle = try CatalogBundle.load(from: Self.catalogDirectory)
+        let shown = try #require(catalog.features.first { $0.labelShown })
+        let data = try #require(bundle.thumbnailData(feature: shown.id, index: 0))
+        #expect(data.count == shown.thumbs[0].length)
+        #expect(data.prefix(2) == Data([0xFF, 0xD8]))
+        #expect(bundle.attribution(feature: shown.id, index: 0) != nil)
+        #expect(bundle.thumbnailData(feature: shown.id, index: shown.thumbs.count) == nil)
     }
 
-    @Test func `classes list has 1000 names`() throws {
-        let classes = try JSONDecoder().decode([String].self, from: Data(contentsOf: Self.catalogDirectory.appending(path: "classes.json")))
-        #expect(classes.count == 1000)
+    @Test func `a missing file is named`() throws {
+        let empty = FileManager.default.temporaryDirectory.appending(path: "livescope-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: empty) }
+        #expect(throws: CatalogBundle.LoadError.missingFile("catalog.json")) { try CatalogBundle.load(from: empty) }
+    }
+
+    @Test func `a tier violation is reported`() {
+        let layout = SlotLayout(groupSizes: [4, 8], slotsPerGroup: [2, 2])!
+        let good = TestCatalog.make(layout: layout, interim: false)
+        let thumbs = Data((0..<80).map { $0 % 10 == 0 ? 0xFF : $0 % 10 == 1 ? 0xD8 : 0 })
+        let attribution = CatalogBundle.Attribution(imageID: "a", author: "", authorURL: "", originalURL: "", license: "CC BY 2.0")
+        #expect(CatalogBundle(catalog: good, thumbs: thumbs, attributions: [attribution], classes: Array(repeating: "x", count: 1000)).problems().isEmpty)
+        let shown = TestCatalog.make(layout: layout, interim: false, overrides: [3: .init(labelShown: true)])
+        let broken = FeatureCatalog(copying: shown, replacingThumbsOf: 3, with: Array(shown.features[3].thumbs.prefix(1)))
+        let problems = CatalogBundle(catalog: broken, thumbs: thumbs, attributions: [attribution], classes: Array(repeating: "x", count: 1000)).problems()
+        #expect(problems == ["feature 3 has 1 thumbnails, its tier expects 4"])
     }
 
     @Test(.enabled(if: FileManager.default.fileExists(atPath: CatalogTests.ownerFixtures.path), "no labelled owner fixtures yet (ADR-040)"))

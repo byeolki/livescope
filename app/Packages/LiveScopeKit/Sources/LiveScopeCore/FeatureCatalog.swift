@@ -73,6 +73,25 @@ public struct FeatureCatalog: Codable, Equatable, Sendable {
         case contract, saeID = "saeId", dSae, groups, slots, layer, interim, thumbTiers, metrics, features
     }
 
+    /// A feature that never fired on the example set; it has no thumbnails and never enters the rail.
+    public func isDead(_ feature: Int) -> Bool { features[feature].frequency == 0 }
+
+    /// Thumbnails the bundle writer must have stored for `feature` (04 section 4, ADR-032): `thumbTiers.shown`
+    /// for shown labels, `thumbTiers.other` for other live features, 0 for dead ones.
+    public func expectedThumbnailCount(for feature: Int) -> Int {
+        if isDead(feature) { return 0 }
+        return features[feature].labelShown ? thumbTiers.shown : thumbTiers.other
+    }
+
+    /// Whether `feature` may appear in the rail, Map and inspector (05 section 5.1): never dense or dead; with
+    /// an interim catalog every other feature is eligible ("Show unlabelled" forced on), otherwise only shown
+    /// labels unless the person turned "Show unlabelled" on.
+    public func isEligible(_ feature: Int, showUnlabelled: Bool) -> Bool {
+        let entry = features[feature]
+        guard !entry.dense, !isDead(feature) else { return false }
+        return interim || showUnlabelled || entry.labelShown
+    }
+
     /// Decodes `catalog.json` and checks that `features` is in id order.
     public static func decode(from data: Data) throws -> FeatureCatalog {
         let catalog = try JSONDecoder().decode(FeatureCatalog.self, from: data)

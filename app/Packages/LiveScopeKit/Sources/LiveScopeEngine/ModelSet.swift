@@ -8,8 +8,10 @@ public struct ModelSet: @unchecked Sendable {
     public let encoder: MLModel
     public let topk: MLModel
     public let tail: MLModel
-    public let catalog: FeatureCatalog
+    public let catalogBundle: CatalogBundle
     public let contract: ValidatedContract
+
+    public var catalog: FeatureCatalog { catalogBundle.catalog }
 
     /// Loading steps shown by S1 `loadingModel` ("1 of 2: vision model").
     public enum Step: Int, Sendable, CaseIterable {
@@ -27,23 +29,22 @@ public struct ModelSet: @unchecked Sendable {
         async let tail = load(urls.tail, role: .tail)
         let models = try await (encoder, topk, tail)
         progress(.catalog)
-        let catalogData = try Data(contentsOf: urls.catalogDirectory.appending(path: "catalog.json"))
-        let catalog = try FeatureCatalog.decode(from: catalogData)
-        return try validate(encoder: models.0, topk: models.1, tail: models.2, catalog: catalog)
+        let bundle = try CatalogBundle.load(from: urls.catalogDirectory)
+        return try validate(encoder: models.0, topk: models.1, tail: models.2, catalogBundle: bundle)
     }
 
     /// Validates already-loaded models against each other, the catalog and the contract interfaces.
-    public static func validate(encoder: MLModel, topk: MLModel, tail: MLModel, catalog: FeatureCatalog) throws(ContractError) -> ModelSet {
+    public static func validate(encoder: MLModel, topk: MLModel, tail: MLModel, catalogBundle: CatalogBundle) throws(ContractError) -> ModelSet {
         let contract = try ContractCheck.validate(
             encoder: try ModelContract.metadata(of: encoder, role: .encoder),
             topk: try ModelContract.metadata(of: topk, role: .topk),
             tail: try ModelContract.metadata(of: tail, role: .tail),
-            catalog: catalog
+            catalog: catalogBundle.catalog
         )
         for (model, role) in [(encoder, ModelRole.encoder), (topk, .topk), (tail, .tail)] {
             try ModelContract.validateInterface(of: model, role: role, grid: contract.grid, layout: contract.layout)
         }
-        return ModelSet(encoder: encoder, topk: topk, tail: tail, catalog: catalog, contract: contract)
+        return ModelSet(encoder: encoder, topk: topk, tail: tail, catalogBundle: catalogBundle, contract: contract)
     }
 
     static func load(_ url: URL, role: ModelRole) async throws -> MLModel {
