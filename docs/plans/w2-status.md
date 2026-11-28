@@ -37,7 +37,8 @@ Suite: 114 passed, 2 skipped (owner fixtures).
 | Contract 2 + real layer-11 set integrated | done; iOS 98 MB, Mac 95 MB debug apps | 6ba9d3c, 1854889 |
 | T4-T5 (inspector, level control) | done | 53a37f5 |
 | T6-T7 (browser, detail, remaining S1 states, HUD counters) | done | cab41c4, c964bc0 |
-| T8 Mac unsigned zip | archive built (ad-hoc signed, arm64, 80 MB zip, not launched); second-Mac check is the owner's | - |
+| T8 Mac unsigned zip | archive built (ad-hoc signed, arm64, 80 MB zip, not launched); second-Mac check is the owner's | 33af140 |
+| w2-app report | done | 83f5867 |
 | T9 device check | owner (12/11) | - |
 
 Suites: 109 kit + 19 snapshot tests pass on macOS and the iOS Simulator.
