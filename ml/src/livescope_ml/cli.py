@@ -1,0 +1,580 @@
+"""`livescope` command line entry point. All I/O-facing wiring lives here."""
+import argparse
+import sys
+from pathlib import Path
+
+W2_ONLY = {
+    "label": "VLM labels for eligible features",
+    "score": "held-out detection scoring of labels",
+    "demo-candidates": "rank demo feature candidates on owner photos",
+    "gallery": "render docs/gallery from a release set",
+}
+
+
+def _not_until_w2(name: str):
+    def run(_args: argparse.Namespace) -> int:
+        print(f"livescope {name}: not implemented until w2", file=sys.stderr)
+        return 2
+
+    return run
+
+
+def _todo(name: str):
+    def run(_args: argparse.Namespace) -> int:
+        print(f"livescope {name}: not implemented yet", file=sys.stderr)
+        return 2
+
+    return run
+
+
+OWNER_PHOTOS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "owner-photos"
+
+
+def owner_photo_paths() -> list[Path]:
+    """Committed owner photos (ADR-040); parity uses them once they exist, generated images until then."""
+    return sorted(p for p in OWNER_PHOTOS.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+
+
+def run_export(args: argparse.Namespace) -> int:
+    import json
+    import shutil
+
+    from livescope_ml.backbone import load_classifier
+    from livescope_ml.paths import git_short_commit, shared_artifacts_dir
+
+    modes = sum(bool(m) for m in (args.stub, args.sae, args.parity))
+    if modes != 1:
+        print("livescope export: pass exactly one of --stub, --sae RUN_DIR, --parity SET_DIR", file=sys.stderr)
+        return 2
+    classifier = load_classifier()
+    if args.parity:
+        from livescope_ml.export.parity import parity_passes, run_parity
+
+        summary = run_parity(Path(args.parity), classifier, owner_photo_paths())
+        (Path(args.parity) / "parity.json").write_text(json.dumps(summary, indent=1) + "\n")
+        failures = parity_passes(summary)
+        print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, indent=1))
+        for failure in failures:
+            print(f"parity FAIL: {failure}", file=sys.stderr)
+        return 1 if failures else 0
+    if args.stub:
+        from livescope_ml.export.stub import export_stub
+
+        default_name = "stub" if args.input_size == 224 else f"stub-{args.input_size}"
+        out = Path(args.out) if args.out else shared_artifacts_dir() / default_name
+        summary = export_stub(classifier, out, args.input_size, args.layer, git_short_commit())
+        print(json.dumps({"out": str(out), **summary}, indent=1))
+        return 0
+
+    from livescope_ml.checkpoint import CONFIG, WEIGHTS, load_sae, sae_id
+    from livescope_ml.export.coreml import ExportInfo, export_models
+
+    run = Path(args.sae)
+    sae = load_sae(run)
+    sid = sae_id(run / WEIGHTS)
+    out = Path(args.out) if args.out else shared_artifacts_dir() / sid
+    out.mkdir(parents=True, exist_ok=True)
+    for name in (WEIGHTS, CONFIG, "metrics.json", "causal.json", "zoom.json"):
+        if (run / name).exists() and (run / name).resolve() != (out / name).resolve():
+            shutil.copy2(run / name, out / name)
+    c = sae.config
+    info = ExportInfo(sae_id=sid, layer=c.layer, input_size=c.input_size, groups=c.groups, slots=c.slots,
+                      git=git_short_commit())
+    paths = export_models(classifier, sae, info, out)
+    print(json.dumps({"out": str(out), "saeId": sid, "models": [p.name for p in paths]}, indent=1))
+    return 0
+
+
+def add_image_source_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--subset", help="Open Images subset CSV from `livescope stats --make-subset` (uses its split)")
+    p.add_argument("--split", default="stats", choices=("stats", "causal"), help="subset split (default stats)")
+    p.add_argument("--images", required=True, help="image folder (Open Images <id>.jpg, or any *.jpg)")
+
+
+def example_images(args: argparse.Namespace):
+    """(ExampleImage list, attribution dict by id) from an Open Images subset or a plain folder."""
+    from livescope_ml.data.openimages import image_path, open_upright, read_subset_csv
+    from livescope_ml.stats import ExampleImage, folder_images
+
+    folder = Path(args.images)
+    if not args.subset:
+        return folder_images(folder), {}
+    subset = read_subset_csv(Path(args.subset))
+    records = [r for r in getattr(subset, args.split) if image_path(folder, r.image_id).exists()]
+    images = [ExampleImage(r.image_id, lambda r=r: open_upright(image_path(folder, r.image_id), r.rotation))
+              for r in records]
+    return images, {r.image_id: r.attribution() for r in records}
+
+
+def add_stats_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--make-subset", metavar="IMAGE_INFO_CSV",
+                   help="only write the seeded 5,500-image CC BY 2.0 subset CSV (--out FILE) and exit")
+    p.add_argument("--download", action="store_true", help="with --subset: fetch missing subset images into --images")
+    p.add_argument("--sae", help="SAE run or set directory")
+    p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
+    p.add_argument("--split", default="stats", choices=("stats", "causal"))
+    p.add_argument("--images", help="image folder")
+    p.add_argument("--out", help="output directory (or the subset CSV with --make-subset)")
+    p.add_argument("--batch-size", type=int, default=64)
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--seed", type=int, default=0)
+
+
+def run_stats(args: argparse.Namespace) -> int:
+    from livescope_ml.data import openimages
+
+    if (args.make_subset or not args.download) and not args.out:
+        print("livescope stats: --out is required", file=sys.stderr)
+        return 2
+    if args.make_subset:
+        subset = openimages.seeded_subset(openimages.read_image_info(Path(args.make_subset)), seed=args.seed)
+        openimages.write_subset_csv(subset, Path(args.out))
+        print(f"wrote {args.out}: {len(subset.stats)} stats + {len(subset.causal)} causal images")
+        return 0
+    if args.download:
+        subset = openimages.read_subset_csv(Path(args.subset))
+        failures = openimages.download(subset.stats + subset.causal, Path(args.images), workers=args.workers)
+        print(f"downloaded subset; {len(failures)} failures")
+        for failure in failures[:20]:
+            print(f"  {failure}", file=sys.stderr)
+        return 0
+    if not (args.sae and args.images):
+        print("livescope stats: --sae and --images are required", file=sys.stderr)
+        return 2
+    from livescope_ml.backbone import Backbone, load_classifier
+    from livescope_ml.checkpoint import WEIGHTS, load_sae, sae_id
+    from livescope_ml.stats import compute_stats, write_stats
+
+    sae = load_sae(Path(args.sae))
+    images, _ = example_images(args)
+    backbone = Backbone(load_classifier(), sae.config.layer, sae.config.input_size)
+    acc = compute_stats(backbone, sae, images, _device(args.device), args.batch_size, args.workers, args.seed)
+    paths = write_stats(acc, images, sae.config.groups, Path(args.out), sae_id(Path(args.sae) / WEIGHTS),
+                        sae.config.input_size)
+    print(f"wrote {paths[0]} and {paths[1]} over {acc.images} images")
+    return 0
+
+
+def add_crops_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--stats", required=True, help="directory with stats.parquet and top_examples.parquet")
+    p.add_argument("--out", required=True, help="crops directory (thumbs/ and review/)")
+    p.add_argument("--thumbs", type=int, default=4, help="app thumbnails per feature (default 4)")
+    p.add_argument("--review-features", type=int, default=50, help="features sampled for the M1 sheet (default 50)")
+    p.add_argument("--review-crops", type=int, default=12, help="review crops per sampled feature (default 12)")
+    p.add_argument("--seed", type=int, default=0)
+    add_image_source_args(p)
+
+
+def run_crops(args: argparse.Namespace) -> int:
+    import json
+
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    from livescope_ml.backbone import grid_side
+    from livescope_ml.crops import render_example_crops
+    from livescope_ml.review import sample_unlabelled
+
+    stats_dir = Path(args.stats)
+    stats = pq.read_table(stats_dir / "stats.parquet")
+    meta = stats.schema.metadata or {}
+    examples = pq.read_table(stats_dir / "top_examples.parquet").to_pydict()
+    sample = sample_unlabelled(np.asarray(stats.column("images")), args.seed, args.review_features)
+    images, _ = example_images(args)
+    loaders = {img.image_id: img.open for img in images}
+    size = int(meta.get(b"input_size", b"224"))
+    counts = render_example_crops(examples, loaders, grid_side(size), Path(args.out), args.thumbs,
+                                  set(sample.features), args.review_crops)
+    (Path(args.out) / "review_sample.json").write_text(json.dumps(
+        {"features": sample.features, "eligible": sample.eligible, "excluded_below_floor": sample.excluded_below_floor,
+         "sae_id": meta.get(b"sae_id", b"").decode()}, indent=1) + "\n")
+    print(json.dumps(counts))
+    return 0
+
+
+def add_review_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("action", choices=("build",), help="build a review sheet (score is w2)")
+    p.add_argument("--unlabelled", action="store_true", help="M1 unlabelled sheet (required in w1)")
+    p.add_argument("--crops", required=True, help="crops directory with review_sample.json and review/")
+    p.add_argument("--layer", type=int, required=True, help="layer shown in the sheet title")
+    p.add_argument("--out", required=True, help="output HTML path (a CSV template is written next to it)")
+
+
+def run_review(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.review import ReviewSample, build_unlabelled_sheet
+
+    if not args.unlabelled:
+        print("livescope review build: only --unlabelled is available until w2", file=sys.stderr)
+        return 2
+    crops = Path(args.crops)
+    meta = json.loads((crops / "review_sample.json").read_text())
+    sample = ReviewSample(meta["features"], meta["eligible"], meta["excluded_below_floor"])
+    out = build_unlabelled_sheet(sample, crops, Path(args.out), args.layer, meta.get("sae_id", ""))
+    print(f"wrote {out} ({len(sample.features)} features; {sample.excluded_below_floor} below the example floor)")
+    return 0
+
+
+def add_bundle_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--check", metavar="CATALOG_DIR", help="validate a FeatureCatalog folder (and owner fixtures)")
+    p.add_argument("--interim", action="store_true", help="write the interim catalog (real thumbnails, no labels)")
+    p.add_argument("--set", help="SAE set directory (sae.safetensors, metrics.json, models)")
+    p.add_argument("--stats", help="directory with stats.parquet and top_examples.parquet")
+    p.add_argument("--crops", help="crops directory with thumbs/")
+    p.add_argument("--subset", help="Open Images subset CSV for attributions")
+    p.add_argument("--metrics", help="metrics JSON (default: <set>/metrics.json)")
+    p.add_argument("--out", help="output FeatureCatalog directory (default: <set>/FeatureCatalog)")
+
+
+def run_bundle(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml import bundle
+
+    if args.check:
+        catalog = Path(args.check)
+        errors = bundle.validate_bundle(catalog)
+        fixtures = bundle.owner_fixtures(OWNER_PHOTOS)
+        if not fixtures:
+            print(f"named top-1 check skipped: {bundle.NO_OWNER_FIXTURES}")
+        elif not (catalog.parent / "LiveScopeEncoder.mlpackage").exists():
+            errors.append(f"owner fixtures exist but no models next to {catalog}")
+        else:
+            errors += bundle.named_top1_failures(catalog.parent, fixtures)
+        for error in errors:
+            print(f"bundle FAIL: {error}", file=sys.stderr)
+        print("bundle check passed" if not errors else f"bundle check failed ({len(errors)} errors)")
+        return 1 if errors else 0
+    if not (args.interim and args.set and args.stats and args.crops):
+        print("livescope bundle: pass --check DIR, or --interim with --set, --stats and --crops", file=sys.stderr)
+        return 2
+    from livescope_ml.data.openimages import read_subset_csv
+
+    set_dir = Path(args.set)
+    metrics = json.loads(Path(args.metrics or set_dir / "metrics.json").read_text())
+    attributions = {}
+    if args.subset:
+        subset = read_subset_csv(Path(args.subset))
+        attributions = {r.image_id: r.attribution() for r in subset.stats + subset.causal}
+    out = Path(args.out) if args.out else set_dir / "FeatureCatalog"
+    summary = bundle.build_interim(set_dir, Path(args.stats), Path(args.crops), metrics, attributions, out)
+    print(json.dumps(summary, indent=1))
+    errors = bundle.validate_bundle(out)
+    for error in errors:
+        print(f"bundle FAIL: {error}", file=sys.stderr)
+    return 1 if errors else 0
+
+
+def add_analysis_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--sae", required=True, help="SAE run or set directory")
+    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--limit", type=int, default=None, help="use at most this many images")
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=4)
+    add_image_source_args(p)
+
+
+def _analysis_setup(args: argparse.Namespace):
+    from livescope_ml.backbone import Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.frames import FeatureTable
+
+    sae = load_sae(Path(args.sae))
+    classifier = load_classifier()
+    device = _device(args.device)
+    backbone = Backbone(classifier, sae.config.layer, sae.config.input_size)
+    tail = Tail(classifier, sae.config.layer).to(device).eval()
+    images, _ = example_images(args)
+    return sae, backbone, tail, images[: args.limit] if args.limit else images, FeatureTable.from_stats(Path(args.stats)), device
+
+
+def add_causal_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--out", required=True, help="causal.json path")
+    p.set_defaults(split="causal")
+
+
+def run_causal(args: argparse.Namespace) -> int:
+    import json
+
+    import torch
+
+    from livescope_ml.causal import image_causal_record, summarise
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.frames import analyse
+
+    sae, backbone, tail, images, table, device = _analysis_setup(args)
+    decoder = sae.decoder_raw_space().detach().float().to(device)
+    dense = torch.from_numpy(table.dense).to(device)
+    records = []
+    for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
+        with torch.no_grad():
+            record = image_causal_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, seed=i)
+        records.append({"image_id": frame.image_id, **record})
+    summary = summarise(records, display_names())
+    summary["sae_id"] = Path(args.sae).name
+    Path(args.out).write_text(json.dumps({"summary": summary, "records": records}, indent=1) + "\n")
+    print(json.dumps({k: summary[k] for k in ("images", "control_available_rate", "share_feature_beats_control",
+                                               "margin", "pass")}, indent=1))
+    return 0
+
+
+def add_zoom_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--metrics", help="metrics.json whose EV per level is reported alongside")
+    p.add_argument("--out", required=True, help="zoom.json path")
+    p.set_defaults(limit=200)
+
+
+def run_zoom(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.frames import analyse
+    from livescope_ml.zoom import image_zoom_metrics, summarise
+
+    sae, backbone, _, images, table, device = _analysis_setup(args)
+    per_image = []
+    for frame in analyse(backbone, sae, images, device, args.batch_size, args.workers):
+        m = image_zoom_metrics(frame.z.numpy(), frame.slot_ids, frame.slot_values, table.scale, table.groups_of,
+                               table.eligible)
+        per_image.append({"image_id": frame.image_id, **m})
+    ev = json.loads(Path(args.metrics).read_text())["ev"] if args.metrics else None
+    summary = summarise(per_image, ev)
+    Path(args.out).write_text(json.dumps({"summary": summary, "images": per_image}, indent=1) + "\n")
+    print(json.dumps(summary, indent=1))
+    return 0
+
+
+def add_demo_image_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--level", default="all", choices=("coarse", "mid", "fine", "all"))
+    p.add_argument("--out", required=True, help="output folder for <image>-<level>.png")
+
+
+def run_demo_image(args: argparse.Namespace) -> int:
+    import torch
+
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.demo_image import render
+    from livescope_ml.frames import analyse
+    from livescope_ml.zoom import Level
+
+    sae, backbone, tail, images, table, device = _analysis_setup(args)
+    levels = list(Level) if args.level == "all" else [Level[args.level.upper()]]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    decoder = sae.decoder_raw_space().detach().float()
+    tail = tail.cpu()
+    dense = torch.from_numpy(table.dense)
+    classes = display_names()
+    for frame in analyse(backbone, sae, images, device, args.batch_size, 0):
+        for level in levels:
+            path = out / f"{frame.image_id}-{level.name.lower()}.png"
+            render(frame, table, level, tail, decoder, classes, dense).save(path)
+            print(path)
+    return 0
+
+
+def add_export_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
+    p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
+    p.add_argument("--parity", help="run parity + Mac latency on an exported set directory (writes parity.json)")
+    p.add_argument("--input-size", type=int, default=224, choices=(224, 196), help="stub input side S (default 224)")
+    p.add_argument("--layer", type=int, default=10, help="stub read layer L (default 10)")
+    p.add_argument("--out", help="output directory (default: $ARTIFACTS/stub, stub-196 or <sae-id>)")
+
+
+def _device(name: str):
+    import torch
+
+    if name == "auto":
+        name = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
+    return torch.device(name)
+
+
+def add_common_model_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--layer", type=int, default=10, help="read layer L (default 10)")
+    p.add_argument("--input-size", type=int, default=224, choices=(224, 196), help="input side S (default 224)")
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=16, help="image decode worker processes (default 16)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--held-out-count", type=int, default=2000, help="train2017 images held out (default 2000)")
+
+
+def add_extract_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--coco", help="COCO root; writes the held-out train2017 images' tokens")
+    p.add_argument("--images", help="instead of --coco: a folder of <id>.jpg (e.g. the Open Images subset)")
+    p.add_argument("--subset", help="with --images: Open Images subset CSV (its stats split is used)")
+    p.add_argument("--limit", type=int, default=2000, help="with --images: at most this many images (default 2000)")
+    p.add_argument("--out", required=True, help="output .npy for the eval tokens (fp16, all patches, app view)")
+    add_common_model_args(p)
+
+
+def run_extract(args: argparse.Namespace) -> int:
+    from livescope_ml.backbone import Backbone, load_classifier
+    from livescope_ml.data.coco import list_coco
+    from livescope_ml.data.openimages import image_path, read_subset_csv
+    from livescope_ml.extract import write_eval_set
+
+    if bool(args.coco) == bool(args.images):
+        print("livescope extract: pass exactly one of --coco or --images", file=sys.stderr)
+        return 2
+    if args.coco:
+        paths = list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count).held_out
+    elif args.subset:
+        records = read_subset_csv(Path(args.subset)).stats
+        paths = [p for p in (image_path(Path(args.images), r.image_id) for r in records) if p.exists()][: args.limit]
+    else:
+        paths = sorted(Path(args.images).glob("*.jpg"))[: args.limit]
+    backbone = Backbone(load_classifier(), args.layer, args.input_size)
+    out = write_eval_set(backbone, paths, Path(args.out), _device(args.device), workers=args.workers)
+    print(f"wrote {out} ({len(paths)} images)")
+    return 0
+
+
+def add_train_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--coco", required=True, help="COCO root holding train2017/ and unlabeled2017/")
+    p.add_argument("--out", required=True, help="run directory (metrics.jsonl, checkpoints, sae.safetensors)")
+    p.add_argument("--tokens", type=int, default=200_000_000, help="training tokens (default 200M)")
+    p.add_argument("--batch-size", type=int, default=4096)
+    p.add_argument("--buffer-tokens", type=int, default=4_000_000, help="shuffle buffer size in tokens")
+    p.add_argument("--norm-tokens", type=int, default=1_000_000, help="tokens used to fit the normalisation")
+    p.add_argument("--max-seconds", type=float, default=None, help="stop early after this many seconds")
+    add_common_model_args(p)
+
+
+def run_train(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.backbone import Backbone, load_classifier
+    from livescope_ml.checkpoint import fit_normalisation
+    from livescope_ml.config import SAEConfig, TrainConfig
+    from livescope_ml.data.coco import list_coco
+    from livescope_ml.sae import MatryoshkaBatchTopKSAE
+    from livescope_ml.stream import StreamConfig, activation_stream, collect_tokens
+    from livescope_ml.train import train
+
+    device = _device(args.device)
+    config = TrainConfig(sae=SAEConfig(layer=args.layer, input_size=args.input_size), tokens=args.tokens,
+                         batch_size=args.batch_size, seed=args.seed)
+    stream_config = StreamConfig(buffer_tokens=args.buffer_tokens, batch_tokens=args.batch_size,
+                                 workers=args.workers, seed=args.seed)
+    listing = list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count)
+    backbone = Backbone(load_classifier(), args.layer, args.input_size)
+    buffer = activation_stream(backbone, listing.train, stream_config, device)
+    sae = MatryoshkaBatchTopKSAE(config.sae, seed=args.seed)
+    fit_normalisation(sae, collect_tokens(buffer, args.norm_tokens).cpu())
+    batches = (tokens for tokens, _ in buffer)
+    summary = train(sae, batches, config, Path(args.out), device, max_seconds=args.max_seconds)
+    print(json.dumps(summary, indent=1))
+    return 0
+
+
+def add_eval_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--run", required=True, help="run directory with sae.safetensors and tokens_since_fired.pt")
+    p.add_argument("--held-out", required=True, help="held-out eval tokens .npy from `livescope extract`")
+    p.add_argument("--coco", help="COCO root; its held-out images feed the SC13 classifier agreement")
+    p.add_argument("--images", help="alternative folder of .jpg images for SC13 (app view)")
+    p.add_argument("--sc13-images", type=int, default=500, help="images used for SC13 (default 500)")
+    p.add_argument("--out", help="metrics JSON path (default: <run>/metrics.json)")
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--held-out-count", type=int, default=2000, help="train2017 images held out (default 2000)")
+
+
+def run_eval(args: argparse.Namespace) -> int:
+    import json
+
+    import numpy as np
+    import torch
+    from torch.utils.data import DataLoader
+
+    from livescope_ml.backbone import N_PREFIX, Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.data.coco import list_coco
+    from livescope_ml.data.loader import EvalDataset
+    from livescope_ml.evaluate import classifier_agreement, dead_summary, evaluate_tokens, sae_reconstruction_raw
+
+    device = _device(args.device)
+    run = Path(args.run)
+    sae = load_sae(run)
+    tokens = torch.from_numpy(np.load(args.held_out).astype(np.float32))
+    summary, fire_counts = evaluate_tokens(sae, tokens, device=device)
+    summary.update(dead_summary(sae.config, torch.load(run / "tokens_since_fired.pt"), fire_counts))
+
+    paths = sorted(Path(args.images).glob("*.jpg")) if args.images else (
+        list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count).held_out if args.coco else [])
+    if paths:
+        classifier = load_classifier()
+        backbone = Backbone(classifier, sae.config.layer, sae.config.input_size).to(device).eval()
+        tail = Tail(classifier, sae.config.layer).to(device).eval()
+        sae = sae.to(device)
+        results = []
+        for views, _ in DataLoader(EvalDataset(paths[: args.sc13_images], sae.config.input_size), batch_size=32):
+            with torch.no_grad():
+                residual = backbone(views.to(device))
+                recon = sae_reconstruction_raw(sae, residual[:, N_PREFIX:])
+            results.append(classifier_agreement(tail, residual, recon))
+        n = sum(r["images"] for r in results)
+        summary["sc13"] = {"images": n,
+                           "top1_agreement": sum(r["top1_agreement"] * r["images"] for r in results) / n,
+                           "mean_kl": sum(r["mean_kl"] * r["images"] for r in results) / n}
+    out = Path(args.out) if args.out else run / "metrics.json"
+    out.write_text(json.dumps(summary, indent=1) + "\n")
+    print(json.dumps({k: summary[k] for k in ("ev", "l0", "dead", "dense_fraction")}, indent=1))
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="livescope", description="LiveScope ML pipeline")
+    sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+    for name, summary in (
+        ("extract", "write the held-out eval activations as one fp16 .npy"),
+        ("train", "train a Matryoshka BatchTopK SAE on streamed activations"),
+        ("eval", "evaluate an SAE (EV, L0, dead, dense, slot overflow, SC13)"),
+        ("stats", "feature statistics and top examples on an image set"),
+        ("crops", "render thumbnails and review crops from top examples"),
+        ("review", "build owner review sheets"),
+        ("causal", "offline causal evaluation (SC9)"),
+        ("zoom-check", "Matryoshka zoom visibility check (SC12)"),
+        ("export", "export Core ML models (or the contract stub set)"),
+        ("bundle", "write or check the feature catalog bundle"),
+        ("demo-image", "render an overlay image with top features and a causal table"),
+    ):
+        p = sub.add_parser(name, help=summary, description=summary)
+        p.set_defaults(func=_todo(name))
+        if name in COMMAND_ARGS:
+            add_args, func = COMMAND_ARGS[name]
+            add_args(p)
+            p.set_defaults(func=func)
+    for name, summary in W2_ONLY.items():
+        p = sub.add_parser(name, help=f"{summary} (w2)", description=f"{summary}; not implemented until w2")
+        p.set_defaults(func=_not_until_w2(name))
+    return parser
+
+
+COMMAND_ARGS = {
+    "extract": (add_extract_args, run_extract),
+    "train": (add_train_args, run_train),
+    "eval": (add_eval_args, run_eval),
+    "export": (add_export_args, run_export),
+    "stats": (add_stats_args, run_stats),
+    "crops": (add_crops_args, run_crops),
+    "review": (add_review_args, run_review),
+    "bundle": (add_bundle_args, run_bundle),
+    "causal": (add_causal_args, run_causal),
+    "zoom-check": (add_zoom_args, run_zoom),
+    "demo-image": (add_demo_image_args, run_demo_image),
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "livescope/catalog.v1.json",
+  "title": "LiveScope FeatureCatalog catalog.json, contract 1 (docs/design/04-model-contract.md section 4)",
+  "description": "A feature with frequency 0 is dead: it gets 0 thumbnails and is never eligible in the app.",
+  "type": "object",
+  "required": ["contract", "saeId", "dSae", "groups", "slots", "layer", "interim", "thumbTiers", "metrics", "features"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": {"const": 1},
+    "saeId": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
+    "dSae": {"type": "integer", "minimum": 1},
+    "groups": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1},
+    "slots": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1},
+    "layer": {"type": "integer", "minimum": 1, "maximum": 12},
+    "interim": {"type": "boolean"},
+    "thumbTiers": {
+      "type": "object",
+      "required": ["shown", "other"],
+      "additionalProperties": false,
+      "properties": {
+        "shown": {"type": "integer", "minimum": 0},
+        "other": {"type": "integer", "minimum": 0}
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "required": ["ev", "l0", "dead"],
+      "properties": {
+        "ev": {"type": "array", "items": {"type": "number"}},
+        "l0": {"type": "number", "minimum": 0},
+        "dead": {"type": "number", "minimum": 0, "maximum": 1}
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "group", "label", "labelSource", "labelShown", "confidence", "consistency",
+                     "frequency", "scale", "dense", "thumbs"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "integer", "minimum": 0},
+          "group": {"type": "integer", "minimum": 0},
+          "label": {"type": "string"},
+          "labelSource": {"enum": ["vlm", "manual", "none"]},
+          "labelShown": {"type": "boolean"},
+          "confidence": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+          "consistency": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+          "frequency": {"type": "number", "minimum": 0, "maximum": 1},
+          "scale": {"type": "number", "minimum": 0},
+          "dense": {"type": "boolean"},
+          "thumbs": {
+            "type": "array",
+            "items": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 3, "maxItems": 3}
+          }
+        }
+      }
+    }
+  }
+}
