@@ -1,66 +1,82 @@
 # 07 Testing and verification matrix
 
-Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). All automated checks are background-safe (headless, no windows, no focus): Python tests via `uv run pytest`, Swift via `xcodebuild test` on the iOS Simulator destination and `swift test` / macOS unit tests, snapshots rendered off-screen with `ImageRenderer`. Nothing in this matrix opens Simulator.app, a browser or a window; on-device checks are done by the owner from a numbered script.
+Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). All automated checks are background-safe (headless, no windows, no focus): Python tests via `uv run pytest`, Swift via `xcodebuild test` on an iOS Simulator destination and on macOS (unit tests only), snapshots rendered off-screen with `ImageRenderer`. Nothing in this matrix opens Simulator.app, a browser or a window; on-device checks are done by the owner from a numbered script.
 
 ## 1. Test layers
 
 | Layer | Tool | Runs where | Owner |
 |-|-|-|-|
 | ML unit | pytest, CPU, synthetic data | Mac (worker) | livescope-ml |
-| ML parity | pytest + coremltools predict, 4-8 images | Mac (worker) | livescope-ml |
-| ML run metrics | `livescope eval`, `stats`, `causal`, `review score` | rented 5090, outputs copied back | livescope-ml (owner approves rental) |
-| App unit | Swift Testing in `LiveScopeKitTests` | `xcodebuild test` on iOS Simulator destination + macOS | livescope-app |
+| ML parity and contract | pytest + coremltools predict, 8 images | Mac (worker) | livescope-ml |
+| ML run metrics | `livescope eval`, `stats`, `causal`, `zoom-check`, `review score` | rented 5090 (R1, R2), outputs copied back | livescope-ml (owner approves each rental) |
+| App unit | Swift Testing in `LiveScopeKitTests` | `xcodebuild test` on an iOS Simulator destination + macOS | livescope-app |
 | App contract | `ModelContractTests` with stub models | same | livescope-app |
-| App snapshot | `LiveScopeSnapshotTests`, light and dark, iPhone 16 Pro size | iOS Simulator destination, headless | livescope-app |
-| Simulator screenshot | `xcrun simctl io booted screenshot` of sample-photo mode (no Simulator.app) | headless simulator | livescope-app |
-| On device | numbered script, HUD and exported logs | owner's iPhone 16 Pro | owner (needs manual check) |
+| App snapshot | `LiveScopeSnapshotTests`: screens rendered with the offscreen frame renderer (05 section 4) and `ImageRenderer`, light and dark, at a fixed iPhone 16 Pro logical size (402x874 pt) independent of the simulator model; sheet content views (S2, S3) rendered directly | iOS Simulator destination, headless | livescope-app |
+| Simulator screenshots | debug launch argument `-livescopeState <state>` with fixture data, captured by `xcrun simctl io booted screenshot` (no Simulator.app) for the owner's composed review sheet | headless simulator | livescope-app |
+| Visual review | composed stills (light and dark) of S1 and S2 at the w1 visual-direction checkpoint, then the full snapshot contact sheet each week | owner | livescope-app, owner |
+| On device | numbered script, HUD counters | owner's iPhone 16 Pro | owner (needs manual check) |
 | Mac app manual | numbered script | owner's Mac | owner (needs manual check) |
+
+Snapshot references live in one folder, `app/Packages/LiveScopeKit/Tests/__Snapshots__/`, named `<screen>-<state>-<light|dark>.png`. A coverage test enumerates every state in [01-product.md](01-product.md) section 7 (from one Swift enum) and fails if any state lacks a light or dark reference. Each plan's `docs/plans/<slug>.shots/` folder gets a contact sheet copy, not the references.
 
 ## 2. Gate and criterion mapping
 
 | Criterion | Automated check | Manual check | Plan |
 |-|-|-|-|
-| SC1 encoder + top-k p50 <= 25 ms | Mac latency benchmark per model and compute unit (proxy, reported not gated; spike A baseline 5.5 ms); `LatencyStats` percentile unit test | HUD p50/p95 over 60 s, static scene, phone at room temperature, screenshot sent back | w1-ml, w1-app |
-| SC2 loop >= 20 fps | frame-drop policy unit test (engine drops while busy, never queues more than one) | HUD fps over 60 s, live view, Map overlay on | w1-app, w2-app |
-| SC3 parity | `test_parity.py`: residual patch cosine mean >= 0.99 (min reported), top-10 overlap >= 80%, tail logits top-1 agreement on 8 images | - | w1-ml |
-| SC4 SAE quality | `test_sae.py` on synthetic sparse data (EV >= 0.9 in CPU budget); real run `metrics.json` EV_8192 >= 0.75, dead < 10%, wall time <= 8 h | owner reads metrics summary | w1-ml |
-| SC5 meaningful >= 60% | `review score` from CSV | owner fills the 50-row CSV | w2-ml |
-| SC6 label accuracy >= 60% | `review score` | same CSV | w2-ml |
-| SC7 raw Jaccard >= 0.6 | stabiliser unit test computes Jaccard correctly on a scripted sequence | debug log export on a static scene for 30 s (phone on a stand) | w2-app (log), w3-app (tune) |
-| SC8 rail changes <= 1 per 5 s | stabiliser unit tests: scripted noisy sequence keeps the rail fixed under Normal; a sustained new feature enters after `T_enter` | same 30 s static run | w3-app |
-| SC9 causal specificity >= 80% | `livescope causal` on 500 images | owner watches S5 on 3 demo scenes | w2-ml, w3-app |
-| SC10 every state snapshotted | snapshot test list enumerates every state in [01-product.md](01-product.md) section 7; a test fails if a state has no reference image | owner reviews the snapshot sheet | w2-app, w3-app |
-| SC11 app <= 150 MB | `bundle --check` size budget; archive size printed by a script | - | w3-app |
+| SC1 encoder + top-k p50 <= 25 ms | Mac latency benchmark per model on its contract compute unit (proxy, reported; spike A baseline 5.5 ms); `LatencyStats` percentile unit test | HUD p50/p95 over 60 s, static scene, phone at room temperature, screenshot sent back; 12/2 with stub models (before R1), 12/4 with real models | w1-ml, w1-app |
+| SC2 loop >= 20 fps (15-20 fps runs the ladder) | frame-drop policy unit test (engine drops while busy, never queues more than one) | HUD fps over 60 s, live view, Map overlay on; repeated in S5 live | w1-app, w3-app |
+| SC3 parity | `test_parity.py`: residual patch cosine mean >= 0.99 (min reported), top-10 overlap >= 80%, tail logits top-1 agreement on 24 rows; stem equals `prepare_tokens_with_masks` | - | w1-ml |
+| SC4 SAE quality | `test_sae.py` on synthetic sparse data (EV >= 0.9 in CPU budget); real run `metrics.json` EV_8192 >= 0.75, dead < 10% (COCO held-out definition), wall time <= 8 h | owner reads the metrics summary | w1-ml |
+| Slot overflow (contract) | `eval` per-group active-count p95 and overflow mass share; > 5% triggers contract 2 | conductor decision at M1 | w1-ml |
+| SC5 meaningful >= 60% | `review score` on the unlabelled M1 sheet, per layer | owner fills 2 x 50 rows (~30 min) | w1-ml |
+| SC6 label accuracy >= 60% | `review score` (uniform sample) | owner fills the M2 CSV (~45 min) | w2-ml |
+| SC6b shown labels >= 85% | `review score` over all three samples; calibrates the threshold | same CSV | w2-ml |
+| SC7 raw Jaccard >= 0.6 | stabiliser unit test computes Jaccard correctly on a scripted sequence | HUD debug counter after 30 s on a static scene (phone on a stand), screenshot | w2-app (counter), w3-app (tune) |
+| SC8 rail changes <= 1 per 5 s | stabiliser unit tests: scripted noisy sequence keeps the rail fixed; a sustained new feature enters after `T_enter`; level change re-fills reserved slots at once | same 30 s static run, HUD counter | w2-app, w3-app |
+| SC9 causal specificity | `livescope causal` on 500 images, both layers: share >= 80%, median drop margin >= 0.05, control-available rate, mass and spread distributions | owner reads `causal.json` summary at M1 | w1-ml |
+| SC9b related vs unrelated | `livescope causal --labels` | owner watches S5 on 3 demo scenes (frozen and live) | w2-ml, w3-app |
+| SC10 every state snapshotted | coverage test over the state enum; references in the single folder | owner reviews the contact sheet | w1-app (mechanism), w2-app, w3-app |
+| SC11 app <= 150 MB | `bundle --check` size ceiling; archive size printed by a script | - | w3-app |
+| SC12 zoom visible | `livescope zoom-check` on 200 images, both layers | owner eyeballs `demo-image` output of 5 photos at 3 levels at M1 | w1-ml |
+| SC13 classifier agreement (reported) | `eval` top-1 agreement and KL with reconstructed patch tokens | - | w1-ml |
+| Class names correct | `bundle --check` and `CatalogTests`: named top-1 on fixture photos equals the hand-checked class | - | w1-ml (interim), w2-ml, w3-app |
 
 ## 3. Unit test inventory (app)
 
 - `PatchGridTests`: centre square for 1280x720 and 720x1280; tap mapping at corners and centre; mirrored mapping on Mac; points outside the square return nil.
 - `PreprocessorTests`: a synthetic BGRA buffer with a known pattern crops and scales to the expected 224x224 pixels (tolerance 2/255); pool reuse does not allocate per frame.
-- `FeatureFrameTests`: decoding of `indices_g0/1/2` + `values` fixtures with group offsets 0 / 512 / 2048 added, empty (zero-valued) slots ignored, level filter keeps slot ranges 0-7 / 0-15 / 0-31.
-- `FeatureStabilizerTests`: time-based alpha at 30 and 15 fps gives the same e after 1 s; hysteresis enter/exit/dwell timings; slot positions stable; dense features excluded; Off preset equals raw top-5.
+- `FeatureFrameTests`: decoding of `indices_g0/1/2` + `values` fixtures with group offsets 0 / 512 / 2048 added, empty (zero-valued) slots ignored, slot layout read from metadata, level filter keeps slot ranges 0-7 / 0-15 / 0-31.
+- `FeatureColumnTests`: a single column read from a fixture `z` equals the reference values at stride 8192; columns survive while the frame is frozen.
+- `FeatureStabilizerTests`: time-based alpha at 30 and 15 fps gives the same e after 1 s; hysteresis enter/exit/dwell timings per slot class; reserved slots at Mid/Fine hold only newest-group features; slot positions stable; dense features excluded; Off equals raw ranking with reservation.
 - `LatencyStatsTests`: p50/p95 on known sequences, ring buffer wrap.
-- `AblationTests`: subtracting `a * d_f` on a fixture residual matches a precomputed result; control picker respects the 0.5x-2x mass window and the 2 s hold.
-- `CatalogTests`: decode fixture catalog, thumbnail offsets read valid JPEG headers, mismatch produces a reason naming both ids.
-- `ModelContractTests`: stub encoder, top-k and tail load with their fixed compute units; input and output names, shapes, dtypes and metadata as in [04-model-contract.md](04-model-contract.md); `z` is handed from encoder to top-k without a Swift copy.
+- `AblationTests`: subtracting `z_pf * d_f` over a full column on a fixture residual matches a precomputed result, including patches outside the slots; control picker respects the mass and active-patch windows and the 2 s hold; the random-direction fallback is deterministic per feature and has length `1 / c`; the control row is never empty.
+- `CausalReadoutTests`: live rows stay pinned to the original top 3 for >= 1 s; probability smoothing at `tau = 250 ms`; frozen readout computed exactly once.
+- `CatalogTests`: decode fixture catalog, thumbnail offsets read valid JPEG headers, per-tier thumbnail counts (4 shown, 2 other, 0 dead), named top-1 on sample-photo fixtures, mismatch produces a reason naming both ids.
+- `ModelContractTests`: stub encoder, top-k and tail load with their fixed compute units; input and output names, shapes, dtypes and metadata as in [04-model-contract.md](04-model-contract.md); `z` is handed from encoder to top-k without a whole copy; the built `.app` contains three `.mlmodelc` directories.
 - `ThermalPolicyTests`: state transitions map to every-frame / every-second-frame / paused.
+- `FrameRenderingTests`: offscreen renderer output on fixture textures (Spotlight colour map, Map edges) matches references within tolerance.
 
 ## 4. Unit test inventory (ml)
 
-- `test_backbone.py`: truncation at layer 10 returns [B, 261, 384]; fixed position embedding equals hub interpolation at 224; token split order.
-- `test_stream.py`: deterministic sampling with a fixed seed; buffer never yields a token twice in one fill cycle; normalisation statistics on synthetic data.
+- `test_backbone.py`: truncation at layer 10 returns [B, 261, 384]; the fixed stem equals `prepare_tokens_with_masks` elementwise (CLS, registers without position embedding, then patches); truncated + tail equals the hub classifier with `layers=1`.
+- `test_stream.py`: deterministic sampling with a fixed seed; buffer never yields a token twice in one fill cycle; normalisation statistics on synthetic data (mean norm `sqrt(384)`).
 - `test_sae.py`: shapes; BatchTopK keeps exactly B*k entries; decoder rows unit norm after a step; Matryoshka prefix decode; inference threshold yields L0 near k on held-out synthetic data; EV >= 0.9 on synthetic sparse data within 60 s CPU.
-- `test_train.py`: checkpoint, kill, resume gives bit-identical metrics for the next 10 steps on CPU.
-- `test_stats.py`, `test_crops.py`: top-example heap keeps one patch per image; crop window clamps at borders; thumbnail size.
-- `test_label.py`: prompt rendering, strict JSON parsing, retry path, balanced accuracy maths (with a fake VLM).
-- `test_bundle.py`: schema validation, size budget enforcement, `decoder.f16` layout and `W_dec / c` scaling.
+- `test_train.py`: a saved model checkpoint reloads with identical encode/decode outputs; metrics lines are well formed.
+- `test_eval.py`: EV, L0, per-group active counts, slot overflow share and classifier agreement on synthetic data with known answers.
+- `test_stats.py`, `test_crops.py`: top-example heap keeps one patch per image; crop window clamps at borders; thumbnail size 80x80; grid numbering matches the shuffle order in a 4x4 scoring grid.
+- `test_label.py`: prompt rendering, strict JSON parsing, retry path, balanced accuracy maths on the 1/32 grid, hard-negative sampling from the same group (with a fake VLM).
+- `test_causal.py`: control matching on mass and active patches; random-direction fallback length and determinism; metrics computed on a synthetic tail.
+- `test_zoom.py`: the Python rail rule matches the Swift spec on a scripted frame (reserved slots, Map dominance).
+- `test_bundle.py`: schema validation, per-tier thumbnail counts, size ceiling ladder, `decoder.f16` layout and `W_dec / c` scaling, `classes.json` generated from the pinned mapping.
 - `test_contract.py`, `test_parity.py`: section 2; plus the compute-plan rules (no int concat, encoder >= 95% ANE-preferred ops, top-k never on GPU).
-- `test_cli_help.py`: every command and flag in `ml/README.md` runbook exists in `--help` output.
+- `test_cli_help.py`: every command and flag in the `ml/README.md` runbook exists in `--help` output.
 
-## 5. On-device script (owner, after each w1/w2/w3 install)
+## 5. On-device script (owner, after each install)
 
 Kept short and numbered in each plan's report; the template:
-1. Open LiveScope, press Start microscope, allow the camera. Expected: live view with the HUD within 5 s.
-2. Put the phone on a stand facing a desk for 60 s. Send: a screenshot of the HUD (fps, p50, p95, thermal).
-3. (w2+) Tap the keyboard. Expected: frame freezes, inspector lists features with labels. Send: screenshot.
-4. (w2+) Export debug log (Settings > Export log), AirDrop it to the Mac. Used for SC7/SC8.
-5. (w3) Open a feature, press Ablate on the keyboard scene. Send: screenshot of the three rows.
+1. Open LiveScope, press Start microscope, allow the camera. Expected: live view with the HUD within 15 s on first launch (ANE compile), 3 s afterwards. Send: the first-launch wait in seconds.
+2. Put the phone on a stand facing a desk for 60 s. Send: a screenshot of the HUD (fps, p50, p95, thermal; debug counters for Jaccard and rail changes from w2).
+3. (w2+) Tap an object. Expected: frame freezes, inspector lists features with labels. Send: screenshot.
+4. (w2+) Start iOS screen recording, repeat step 2 for 30 s. Send: whether fps dropped and by how much.
+5. (w3) Freeze on a demo object, open a feature, press Ablate. Expected: three rows, control row filled. Then Go live. Send: screenshots of both.
+6. Feel check, one line each: is the rail readable at arm's length; is the overlay too strong or too weak; are taps comfortable.
