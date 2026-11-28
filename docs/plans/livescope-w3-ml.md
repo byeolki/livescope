@@ -1,6 +1,6 @@
 # LiveScope w3-ml: demo features, final release set, gallery, numbers
 
-- Status: draft (design v1.1 reviewed; awaiting owner go; starts after M2)
+- Status: draft (design v1.2-draft; refined before its milestone; awaiting owner go; starts after M2)
 - Spec: docs/design/livescope-design.md (parts 03, 06, 08, 12)
 - Date: 2026-11-28
 - Worker: livescope-ml, branch `work/ml`

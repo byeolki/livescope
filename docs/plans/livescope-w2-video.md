@@ -1,6 +1,6 @@
 # LiveScope w2-video: Remotion skeleton
 
-- Status: draft (design v1.1 reviewed; awaiting owner go; starts 12/9)
+- Status: draft (design v1.2-draft; refined before its milestone; awaiting owner go; starts 12/9)
 - Spec: docs/design/livescope-design.md (part 08 section 1, ADR-028)
 - Date: 2026-11-28
 - Worker: a short-lived worker `livescope-video` (label `role=worker`, `task=w2-video`) in its own Paseo worktree from `main`, archived after merge
@@ -12,7 +12,7 @@ A Remotion project that already has the final structure of the 2:30 film (stage,
 ## Context
 - Shot list and order: [08-demo-and-writeup.md](../design/08-demo-and-writeup.md) section 1.
 - Owner film rules: white stage, real app screens, flat camera, big plain captions; reference films lend quality, not content. Load `house-style` (its `references/video.md` and `references/film-style.md`), then `saas-product-demo-video`, then `remotion-best-practices` for API details.
-- Placeholder footage: screen recordings of the Mac build or composed simulator screenshots in sample mode from w2-app; no new app code.
+- Placeholder footage: composed simulator screenshots (`-livescopeState`, headless) and the snapshot contact sheets from w2-app; no screen recordings of a launched app, no new app code.
 - Follows Non-disruptive operation: no Remotion Studio, no full render; stills only via `npx remotion still --no-open`.
 
 ## Scope

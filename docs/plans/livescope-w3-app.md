@@ -1,6 +1,6 @@
 # LiveScope w3-app: causal view, intro, settings, polish
 
-- Status: draft (design v1.1 reviewed; awaiting owner go; starts after M2)
+- Status: draft (design v1.2-draft; refined before its milestone; awaiting owner go; starts after M2)
 - Spec: docs/design/livescope-design.md (parts 01, 05 sections 5, 8-9, 06, 07)
 - Date: 2026-11-28
 - Worker: livescope-app, branch `work/app`
@@ -20,16 +20,16 @@ The causal view on device (frozen and live), intro, settings and about, tuned st
 - Touches: `app/**`, `docs/plans/livescope-w3-app.report.md`, `docs/plans/livescope-w3-app.shots/`.
 
 ## Tasks
-1. [ ] T1 `Ablation` + control picker + `CausalEngine` (frozen: once; live: every frame while S5 is visible, skipping when busy). Acceptance: `AblationTests`, `CausalReadoutTests`; on the w3-ml sample-photo fixtures, original-row probabilities match the ml readout within 0.02 and the named top-1 matches.
+1. [ ] T1 `Ablation` + control picker + `CausalEngine` (frozen: once; live: every frame while S5 is visible, skipping when busy). Acceptance: `AblationTests`, `CausalReadoutTests`; on the owner's rough 12/2 photos, original-row probabilities match the w1-ml `demo-image` readouts in `$ARTIFACTS/<sae-id>/` within 0.02 and the named top-1 matches the committed owner fixtures; re-checked against the final w3-ml sample-photo fixtures when they land (12/15).
 2. [ ] T2 S5 causal view with all states, Go live / Freeze, pinned rows (>= 1 s), 250 ms probability smoothing, never-empty control row, hold-to-compare (Tier A cut). Acceptance: snapshots per state, light and dark.
 3. [ ] T3 S0 intro (Tier B cut), S6 settings and about (credits from [12-licensing.md](../design/12-licensing.md), Google's no-warranty sentence, photo credits from `attributions.json`). Acceptance: snapshots; first launch shows no permission prompt (unit test on the permission flow state machine).
 4. [ ] T4 Stabiliser tuning from the 12/11 and 12/16 HUD counters against SC7/SC8. Acceptance: chosen values and measured numbers in the report; ADR-009 update proposed to the conductor.
-5. [ ] T5 Accessibility (VoiceOver labels; rotor is a Tier A cut), final snapshot sheet (every state in [01-product.md](../design/01-product.md) section 7, iOS and Mac builds), size report against SC11. Acceptance: SC10 coverage test passes; archive size printed.
+5. [ ] T5 Accessibility (VoiceOver labels; rotor is a Tier A cut), final snapshot sheet (every state in [01-product.md](../design/01-product.md) section 7, iOS and Mac builds), size report against SC11. Acceptance: the `pendingStates` allowlist is empty and the SC10 coverage test passes; archive size printed.
 6. [ ] T6 Capture build: a Debug or Release build the owner reinstalls on 12/17 (provisioning can expire after 7 days, ADR-022), plus the Mac zip from the final commit. Acceptance: installed version confirmed by the owner; zip path in the report.
 
 ## Verification
-- `cd app && xcodegen generate && xcodebuild test -scheme LiveScope -destination 'platform=iOS Simulator,name=iPhone 17'`
-- `cd app && xcodebuild test -scheme LiveScopeMac -destination 'platform=macOS'` (unit tests only, no UI tests)
+- `cd app && xcodegen generate && cd Packages/LiveScopeKit && xcodebuild test -scheme LiveScopeKit -destination 'platform=iOS Simulator,name=iPhone 17'`
+- `cd app/Packages/LiveScopeKit && swift test` (host-less on macOS; launches no app)
 
 ## Open questions
 - Device check and rehearsal 2 on 12/16 (owner, 40 min) and the 12/17 reinstall: needs manual check.

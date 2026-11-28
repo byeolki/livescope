@@ -1,6 +1,6 @@
 # LiveScope w4-ship: video, writeup, README, submission
 
-- Status: draft (design v1.1 reviewed; awaiting owner go; starts after M3)
+- Status: draft (design v1.2-draft; refined before its milestone; awaiting owner go; starts after M3)
 - Spec: docs/design/livescope-design.md (part 08, 09 sections 2 and 5)
 - Date: 2026-11-28
 - Owner: conductor, with the owner for capture and every publishing step
