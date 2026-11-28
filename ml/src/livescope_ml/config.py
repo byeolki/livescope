@@ -8,13 +8,17 @@ from typing import Any, TypeVar
 
 T = TypeVar("T")
 
+# Model contract (docs/design/04-model-contract.md). Contract 2 (ADR-046) changed only the top-k slots.
+CONTRACT_VERSION = 2
+CONTRACT_SLOTS = (26, 15, 7)
+
 
 @dataclass(frozen=True)
 class SAEConfig:
     d_in: int = 384
     d_sae: int = 8192
     groups: tuple[int, ...] = (512, 2048, 8192)
-    slots: tuple[int, ...] = (8, 8, 16)
+    slots: tuple[int, ...] = CONTRACT_SLOTS
     k: int = 32
     k_aux: int = 512
     layer: int = 10

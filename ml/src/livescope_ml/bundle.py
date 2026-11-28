@@ -11,6 +11,7 @@ import jsonschema
 import numpy as np
 from PIL import Image
 
+from livescope_ml.config import CONTRACT_VERSION
 from livescope_ml.data.synsets import display_names
 
 SCHEMA_PATH = Path(__file__).parent / "schema" / "catalog.v1.json"
@@ -75,7 +76,7 @@ def write_bundle(out_dir: Path, header: CatalogHeader, features: list[FeatureEnt
             "thumbs": thumbs,
         })
     catalog = {
-        "contract": 1, "saeId": header.sae_id, "dSae": header.d_sae, "groups": list(header.groups),
+        "contract": CONTRACT_VERSION, "saeId": header.sae_id, "dSae": header.d_sae, "groups": list(header.groups),
         "slots": list(header.slots), "layer": header.layer, "interim": header.interim,
         "thumbTiers": header.thumb_tiers, "metrics": header.metrics, "features": entries,
     }

@@ -87,3 +87,37 @@ def test_forward_layers_matches_single_layer_passes(classifier):
         r10, r11 = Backbone(classifier, 11).forward_layers(images, (10, 11))
         assert torch.equal(r10, Backbone(classifier, 10)(images))
         assert torch.equal(r11, Backbone(classifier, 11)(images))
+
+
+def test_contract_update_keeps_encoder_and_tail_weights(coco_root, tmp_path, classifier):
+    import hashlib
+    import json
+
+    import coremltools as ct
+
+    from livescope_ml.config import CONTRACT_SLOTS, CONTRACT_VERSION
+
+    run, out = tmp_path / "run", tmp_path / "set"
+    common = ["--coco", str(coco_root), "--device", "cpu", "--workers", "0", "--held-out-count", "2"]
+    assert main(["train", *common, "--out", str(run), "--tokens", "512", "--batch-size", "256",
+                 "--buffer-tokens", "512", "--norm-tokens", "512"]) == 0
+    assert main(["export", "--sae", str(run), "--out", str(out)]) == 0
+    # Pretend the set was exported under contract 1.
+    config = json.loads((out / "config.json").read_text())
+    config["sae"]["slots"] = [8, 8, 16]
+    (out / "config.json").write_text(json.dumps(config))
+
+    def weights_hash(name):
+        blob = next((out / f"{name}.mlpackage").rglob("weight.bin"))
+        return hashlib.sha256(blob.read_bytes()).hexdigest()
+
+    before = {n: weights_hash(n) for n in ("LiveScopeEncoder", "LiveScopeTail")}
+    assert main(["export", "--contract-update", str(out)]) == 0
+    assert {n: weights_hash(n) for n in before} == before
+    for name in ("LiveScopeEncoder", "LiveScopeTopK", "LiveScopeTail"):
+        meta = ct.models.MLModel(str(out / f"{name}.mlpackage"), skip_model_load=True).user_defined_metadata
+        assert meta["livescope.contract"] == str(CONTRACT_VERSION)
+        assert meta["livescope.slots"] == ",".join(map(str, CONTRACT_SLOTS))
+    spec = ct.models.MLModel(str(out / "LiveScopeTopK.mlpackage"), skip_model_load=True).get_spec()
+    shapes = {o.name: tuple(o.type.multiArrayType.shape) for o in spec.description.output}
+    assert shapes["indices_g0"][-1] == CONTRACT_SLOTS[0] and shapes["values"][-1] == sum(CONTRACT_SLOTS)

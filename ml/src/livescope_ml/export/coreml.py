@@ -15,9 +15,9 @@ import torch
 import torch.nn as nn
 
 from livescope_ml.backbone import BACKBONE_ID, D_MODEL, N_PREFIX, Backbone, Tail, grid_side
+from livescope_ml.config import CONTRACT_VERSION
 from livescope_ml.sae import MatryoshkaBatchTopKSAE
 
-CONTRACT_VERSION = 1
 ENCODER_NAME = "LiveScopeEncoder"
 TOPK_NAME = "LiveScopeTopK"
 TAIL_NAME = "LiveScopeTail"
@@ -161,3 +161,40 @@ def export_models(classifier: nn.Module, sae: MatryoshkaBatchTopKSAE, info: Expo
         export_topk(info, sae.config.d_sae, out_dir),
         export_tail(Tail(classifier, info.layer).eval(), info, out_dir),
     ]
+
+
+def update_contract(set_dir: Path, git: str) -> dict:
+    """Moves an exported set to the current contract without touching the encoder or tail graphs or weights:
+    rewrites the slot counts in config.json (sae_id hashes only sae.safetensors, so it is unchanged),
+    re-exports LiveScopeTopK, and rewrites only the contract and slot metadata of the encoder and tail."""
+    import json
+    import shutil
+
+    from livescope_ml.checkpoint import CONFIG, WEIGHTS, load_sae, sae_id
+    from livescope_ml.config import CONTRACT_SLOTS
+
+    config_path = set_dir / CONFIG
+    config = json.loads(config_path.read_text())
+    previous_slots = tuple(config["sae"]["slots"])
+    config["sae"]["slots"] = list(CONTRACT_SLOTS)
+    config_path.write_text(json.dumps(config, indent=1) + "\n")
+    sae = load_sae(set_dir)
+    c = sae.config
+    info = ExportInfo(sae_id=sae_id(set_dir / WEIGHTS), layer=c.layer, input_size=c.input_size, groups=c.groups,
+                      slots=c.slots, git=git)
+    topk_path = set_dir / f"{TOPK_NAME}.mlpackage"
+    shutil.rmtree(topk_path, ignore_errors=True)
+    export_topk(info, c.d_sae, set_dir)
+    for name in (ENCODER_NAME, TAIL_NAME):
+        path = set_dir / f"{name}.mlpackage"
+        model = ct.models.MLModel(str(path), skip_model_load=True)
+        if model.user_defined_metadata["livescope.sae_id"] != info.sae_id:
+            raise ValueError(f"{name} belongs to SAE {model.user_defined_metadata['livescope.sae_id']}, not {info.sae_id}")
+        model.user_defined_metadata["livescope.contract"] = str(CONTRACT_VERSION)
+        model.user_defined_metadata["livescope.slots"] = ",".join(map(str, c.slots))
+        staged = set_dir / f"{name}.contract-update.mlpackage"
+        shutil.rmtree(staged, ignore_errors=True)
+        model.save(str(staged))
+        shutil.rmtree(path)
+        staged.rename(path)
+    return {"saeId": info.sae_id, "slots": list(c.slots), "previous_slots": list(previous_slots)}

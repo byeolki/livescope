@@ -8,6 +8,7 @@ import torch
 from PIL import Image
 
 from livescope_ml.backbone import N_PREFIX, Backbone
+from livescope_ml.config import CONTRACT_SLOTS, CONTRACT_VERSION, SAEConfig
 from livescope_ml.bundle import validate_bundle
 from livescope_ml.checkpoint import load_sae
 from livescope_ml.export.compute_plan import ane_preferred_share, int_concat_ops, op_placements
@@ -74,8 +75,9 @@ def test_names_shapes_dtypes(models, config):
     }
     top_in, top_out = io_shapes(models[TOPK_NAME])
     assert top_in == {"z": ((1, n, d), "FLOAT16")}
-    assert top_out == {"indices_g0": ((1, n, 8), "INT32"), "indices_g1": ((1, n, 8), "INT32"),
-                       "indices_g2": ((1, n, 16), "INT32"), "values": ((1, n, 32), "FLOAT16")}
+    expected = {f"indices_g{g}": ((1, n, k), "INT32") for g, k in enumerate(CONTRACT_SLOTS)}
+    expected["values"] = ((1, n, sum(CONTRACT_SLOTS)), "FLOAT16")
+    assert top_out == expected
     tail_in, tail_out = io_shapes(models[TAIL_NAME])
     assert tail_in == {"residual": ((3, N_PREFIX + n, 384), "FLOAT16")}
     assert tail_out == {"logits": ((3, 1000), "FLOAT16")}
@@ -86,13 +88,13 @@ def test_metadata(models, stub, config):
     ids = set()
     for name, role in ROLES.items():
         meta = models[name].user_defined_metadata
-        assert meta["livescope.contract"] == "1"
+        assert meta["livescope.contract"] == str(CONTRACT_VERSION)
         assert meta["livescope.role"] == role
         assert meta["livescope.backbone"] == "dinov2_vits14_reg"
         assert meta["livescope.layer"] == str(config["layer"])
         assert meta["livescope.input_size"] == "224"
         assert meta["livescope.groups"] == "512,2048,8192"
-        assert meta["livescope.slots"] == "8,8,16"
+        assert meta["livescope.slots"] == ",".join(map(str, CONTRACT_SLOTS))
         assert meta["livescope.git"]
         ids.add(meta["livescope.sae_id"])
     assert ids == {catalog["saeId"]}
@@ -102,7 +104,9 @@ def test_slot_ordering_and_group_local_ids(outputs):
     for enc, top in outputs:
         z = enc["z"][0].astype(np.float32)
         values = top["values"][0].astype(np.float32)
-        for g, (start, end, lo, hi) in enumerate([(0, 512, 0, 8), (512, 2048, 8, 16), (2048, 8192, 16, 32)]):
+        bounds = np.cumsum((0, *CONTRACT_SLOTS))
+        layout = [(s, e, bounds[g], bounds[g + 1]) for g, (s, e) in enumerate(SAEConfig().group_ranges)]
+        for g, (start, end, lo, hi) in enumerate(layout):
             idx = top[f"indices_g{g}"][0]
             assert idx.dtype == np.int32 and idx.min() >= 0 and idx.max() < end - start
             v = values[:, lo:hi]

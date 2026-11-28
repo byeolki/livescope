@@ -40,10 +40,16 @@ def run_export(args: argparse.Namespace) -> int:
     from livescope_ml.backbone import load_classifier
     from livescope_ml.paths import git_short_commit, shared_artifacts_dir
 
-    modes = sum(bool(m) for m in (args.stub, args.sae, args.parity))
+    modes = sum(bool(m) for m in (args.stub, args.sae, args.parity, args.contract_update))
     if modes != 1:
-        print("livescope export: pass exactly one of --stub, --sae RUN_DIR, --parity SET_DIR", file=sys.stderr)
+        print("livescope export: pass exactly one of --stub, --sae RUN_DIR, --parity SET_DIR, --contract-update SET_DIR",
+              file=sys.stderr)
         return 2
+    if args.contract_update:
+        from livescope_ml.export.coreml import update_contract
+
+        print(json.dumps(update_contract(Path(args.contract_update), git_short_commit()), indent=1))
+        return 0
     classifier = load_classifier()
     if args.parity:
         from livescope_ml.export.parity import parity_passes, run_parity
@@ -505,6 +511,7 @@ def add_export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
     p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
     p.add_argument("--parity", help="run parity + Mac latency on an exported set directory (writes parity.json)")
+    p.add_argument("--contract-update", help="move an exported set to the current contract (re-export top-k only)")
     p.add_argument("--input-size", type=int, default=224, choices=(224, 196), help="stub input side S (default 224)")
     p.add_argument("--layer", type=int, default=10, help="stub read layer L (default 10)")
     p.add_argument("--out", help="output directory (default: $ARTIFACTS/stub, stub-196 or <sae-id>)")
