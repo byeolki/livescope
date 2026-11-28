@@ -23,10 +23,10 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 |-|-|-|
 | `livescope.contract` | `1` | contract version |
 | `livescope.role` | `encoder`, `topk` or `tail` | |
-| `livescope.sae_id` | `9c1b2e7f40aa` | SAE checkpoint id (section 10 of [03-ml-pipeline.md](03-ml-pipeline.md)) |
+| `livescope.sae_id` | `9c1b2e7f40aa` | SAE checkpoint id (section 11 of [03-ml-pipeline.md](03-ml-pipeline.md)) |
 | `livescope.backbone` | `dinov2_vits14_reg` | |
-| `livescope.layer` | `10` | read point (output of the 10th block) |
-| `livescope.input_size` | `224` | |
+| `livescope.layer` | `10` | read point L (output of the L-th block). The block split follows it: encoder `blocks[0..L-1]`, tail `blocks[L..11]`. Choosing layer 9, 10 or 11 at M1 changes this value and the tail's depth, not the contract version. |
+| `livescope.input_size` | `224` | input side S; the patch grid side is n = S / 14 and the patch count N = n^2 (16 and 256 at 224; 14 and 196 at the ADR-039 fallback input 196). Shapes below are written for 224; the app reads S and derives n and N. |
 | `livescope.groups` | `512,2048,8192` | Matryoshka prefix sizes |
 | `livescope.slots` | `8,8,16` | top-k slots per group; the app reads the slot layout from this key rather than hard-coding it |
 | `livescope.git` | short commit of `ml/` used to export | |
@@ -43,11 +43,11 @@ Inputs:
 |-|-|-|-|
 | `image` | Image, RGB, 8 bit | 224 x 224 | `scale = 1/255`, no bias; ImageNet mean/std normalisation is the first op inside the graph (coremltools 9.0 rejects a per-channel ImageType scale, spike A). The app passes a 224x224 `kCVPixelFormatType_32BGRA` pixel buffer. |
 
-Graph, in DINOv2's own token-assembly order (`prepare_tokens_with_masks`, which spike A reproduced with max abs diff 0.0):
+Graph (written for L = 10 and S = 224), in DINOv2's own token-assembly order (`prepare_tokens_with_masks`, which spike A reproduced with max abs diff 0.0):
 1. normalise -> patch embed (256 tokens);
 2. prepend CLS -> add the fixed position embedding to CLS and the 256 patches only (precomputed for the 16x16 grid);
 3. insert the 4 register tokens after CLS (registers get no position embedding) -> 261 tokens ordered CLS, the 4 registers, the 256 patches;
-4. `blocks[0..9]`;
+4. `blocks[0..L-1]` (`blocks[0..9]` for L = 10);
 5. split tokens; SAE encoder on the 256 patch tokens: `x_n = c * (x - mu)`, `a = ReLU((x_n - b_dec) @ W_enc + b_enc)`, `z = a * (a > theta)`.
 
 Outputs:
@@ -56,6 +56,8 @@ Outputs:
 |-|-|-|-|
 | `z` | float16 | [1, 256, 8192] | thresholded SAE activations per patch (4 MB); handed whole only to `LiveScopeTopK`. The app never copies it whole, but reads single feature columns from it (256 values at stride 8192) for exact Spotlight and ablation (section 2.3). |
 | `featureMax` | float16 | [1, 8192] | max of `z` over the 256 patches, per feature (presence check for "Find in camera" and S5 `inactive`) |
+| `featureSum` | float16 | [1, 8192] | sum of `z` over the patches, per feature (total activation mass; control matching) (ADR-038) |
+| `featureCount` | float16 | [1, 8192] | number of patches with `z > 0`, per feature (active-patch count; exact in fp16 since it is <= 256; control matching) (ADR-038) |
 | `residual` | float16 | [1, 261, 384] | all tokens at the read point in raw (un-normalised) space, order: CLS, 4 registers, 256 patches row-major from top-left |
 
 ### 2.2 `LiveScopeTopK`
@@ -85,7 +87,7 @@ Fallback if the encoder-to-top-k handoff is slow on the A18 Pro (trigger in [10-
 
 ### 2.3 Feature columns
 
-`FeatureEngine` keeps each frame's `z` `MLMultiArray` alive until the frame's output is replaced (and, while frozen, for the frozen frame). Before releasing it, it extracts `FeatureColumn`s (256 fp16 values, one per patch) for: the Spotlight feature, the 5 rail features, and, in S5, the ablated feature and its matched control. That is at most 8 x 256 strided reads per frame. A frozen frame keeps its `z` (4 MB), so the inspector and S5 can read any feature's exact column on demand.
+`FeatureEngine` keeps each frame's `z` `MLMultiArray` alive until the frame's output is replaced (and, while frozen, for the frozen frame). Before releasing it, it extracts `FeatureColumn`s (256 fp16 values, one per patch) for: the Spotlight feature, the 5 rail features, and, in S5, the ablated feature and its control. That is at most 8 x 256 strided reads per frame. The control is chosen from `featureSum` and `featureCount` (mass and active-patch count for all 8,192 features, computed in the graph), so only the winner's column is read; no pass over the whole of `z` is needed. A frozen frame keeps its `z` (4 MB), so the inspector and S5 can read any feature's exact column on demand.
 
 ## 3. `LiveScopeTail`
 
@@ -95,7 +97,7 @@ Inputs:
 |-|-|-|-|
 | `residual` | float16 | [3, 261, 384] | fixed batch of 3: row 0 original, row 1 feature ablated, row 2 control ablated (matched feature, or the random-direction fallback; see [06-causal-demo.md](06-causal-demo.md)); same token order as the encoder's `residual` |
 
-Graph: `blocks[10..11]` -> final norm -> concat(CLS, mean of the 256 patch tokens; registers excluded) -> linear head 768 -> 1000.
+Graph: `blocks[L..11]` (`blocks[10..11]` for L = 10) -> final norm -> concat(CLS, mean of the 256 patch tokens; registers excluded) -> linear head 768 -> 1000.
 
 Outputs:
 
@@ -103,7 +105,7 @@ Outputs:
 |-|-|-|-|
 | `logits` | float16 | [3, 1000] | ImageNet-1k class logits per row; the app applies softmax |
 
-Class names (`classes.json`): index i names logit i. Pinned source: the ILSVRC2012 1000 synsets in sorted WNID order (index 0 `n01440764` tench, index 999 `n15075141` toilet tissue), the order DINOv2's linear head was trained with (torchvision `ImageFolder` sorts class folders); the display name is the first lemma of each synset from the ILSVRC2012 devkit `LOC_synset_mapping.txt`. `bundle.py` generates the file from that mapping; it is never copied from an ad-hoc list. Tests check the named top-1 on fixture photos (section 6).
+Class names (`classes.json`): index i names logit i, in sorted-WNID ILSVRC2012 order (index 0 `n01440764` tench, index 999 `n15075141` toilet tissue), the order DINOv2's linear head was trained with (torchvision `ImageFolder` sorts class folders). Pinned source (ADR-041): `ml/src/livescope_ml/data/imagenet_synsets.tsv`, 1000 lines `wnid<TAB>lemma`, committed once in w1-ml, generated from https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json (public, no account; source file SHA-256 `a1e7a966a1f601d39e4b43e119b3e7dd4a2ad3ea08cf69847cbaf021013767bc`, checked 2026-11-28: 1000 entries, wnids sorted). The TSV's own SHA-256 is recorded in the w1-ml report. Display names replace underscores with spaces. Tests: wnids sorted, index 0 and 999 as above, names cross-checked against torchvision's bundled ImageNet category list. `bundle.py` generates `classes.json` from the TSV; nothing is copied from an ad-hoc list.
 
 ## 4. Feature catalog bundle
 
@@ -128,6 +130,7 @@ Folder `FeatureCatalog/` copied into the app bundle as a folder reference by `ap
   "slots": [8, 8, 16],
   "layer": 10,
   "interim": false,
+  "thumbTiers": {"shown": 4, "other": 2},
   "metrics": {"ev": [0.61, 0.70, 0.78], "l0": 31.8, "dead": 0.04},
   "features": [
     {
@@ -148,17 +151,17 @@ Folder `FeatureCatalog/` copied into the app bundle as a folder reference by `ap
 ```
 
 - `features` has exactly `dSae` entries in id order. `label` may be empty when `labelSource` is `none`. `labelSource` in {`vlm`, `manual`, `none`}. `thumbs` is a list of [byte offset, byte length, attribution index] into `thumbs.bin` and `attributions.json`. `scale` is the feature's 99th-percentile activation and is the only normaliser the app uses (rail score, inspector bar, Spotlight); no `max` is exported.
-- `interim: true` marks the w1 interim catalog (real thumbnails, no labels, all `labelSource = none`) that w2-app develops against from 12/6.
-- Thumbnail tiers (ADR-032): 4 thumbnails for features with `labelShown`, 2 for other non-dead features, 0 for dead. Estimate at ~1.6 KB per 80x80 q60 JPEG [verify on the R1 subset] and ~3,500 shown labels: 3,500 x 4 + 4,000 x 2 = 22k thumbnails, ~35 MB.
+- `interim: true` marks the w1 interim catalog (real thumbnails, no labels, all `labelSource = none`) that w2-app develops against from 12/6. With an interim catalog every non-dead, non-dense feature is eligible for the rail, Map and inspector and shows as "Feature #id" ("Show unlabelled" is forced on), and the HUD shows "interim catalog" ([05-app-runtime.md](05-app-runtime.md) section 5.1).
+- Thumbnail tiers (ADR-032): 4 thumbnails for features with `labelShown`, 2 for other non-dead features, 0 for dead, recorded in `thumbTiers` (the ladder may lower them). Estimate at ~1.6 KB per 80x80 q60 JPEG [verify on the R1 subset] and ~3,500 shown labels: 3,500 x 4 + 4,000 x 2 = 22k thumbnails, ~35 MB.
 - Budget ceiling: `thumbs.bin <= 50 MB - (decoder.f16 + catalog.json + attributions.json + classes.json)`, about 39-40 MB. If the measured size exceeds it, `bundle` steps down a fixed ladder until it fits: shown 4 -> 3, then other 2 -> 1, then quality 60 -> 50. `bundle` prints measured bytes per tier so the step is chosen from data, and `bundle --check` fails only if the last step still does not fit.
-- UI counts follow the tiers: S2 rows show up to 2 inline crops, S4 and S5 `inactive` show up to 4 (2 for unlabelled features). `CatalogTests` assert the per-tier counts so the UI and the bundle writer cannot drift.
+- UI counts follow `thumbTiers`: S2 rows show up to 2 inline crops, S4 and S5 `inactive` show up to `thumbTiers.shown` (up to `thumbTiers.other` for unlabelled features). `CatalogTests` read the tiers from the catalog and assert every feature's thumbnail count matches its tier, so the UI and the bundle writer cannot drift.
 - Total catalog budget: <= 50 MB. Total app download budget: <= 150 MB (SC11). Measured in spike A: encoder 41 MB (blocks 0-9 plus the 3.1M-parameter SAE encoder, fp16), top-k model < 1 MB, tail 8.3 MB; about 50 MB of models.
 
 ## 5. Stub artefacts for development
 
-`livescope export --stub` writes a full contract-version-1 set (all three models) from a randomly initialised SAE with a deterministic seed and an 8-feature fake catalog padded to 8,192 entries (`labelSource = none` for the rest) and 16 generated gradient thumbnails. `app/Fixtures/` holds a copy of the stub catalog (small) so unit and snapshot tests never depend on the real release set; the stub models themselves are fetched from a local path by `fetch-artifacts.sh --stub`, since `.mlpackage` files never enter git. From 12/6 the interim catalog (section 4) replaces the stub for development; fixtures stay stub-based.
+`livescope export --stub` writes a full contract-version-1 set (all three models, same graphs and sizes as the real ones) from a randomly initialised SAE with a deterministic seed and an 8-feature fake catalog padded to 8,192 entries (`labelSource = none` for the rest) and 16 generated gradient thumbnails, plus a fixture frame (`fixtures/frame.jpg`, 1280x720) and the PyTorch `residual` rows expected for 8 patches after the app's crop and scale (`fixtures/frame-residual.npy`), used by the app's channel-order and preprocessing test (cosine >= 0.99 fails on swapped channels). Output goes to the shared handoff directory: the main checkout's gitignored `artifacts/stub/` (ADR-042), resolved from any worktree as `$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/artifacts`. `--input-size 196` writes the same set for the ADR-039 fallback input. `app/Fixtures/` holds a copy of the stub catalog (small) so unit and snapshot tests never depend on the real release set; the stub models themselves are copied from the handoff directory by `fetch-artifacts.sh --stub` (its default source), since `.mlpackage` files never enter git. From 12/6 the interim catalog (section 4) replaces the stub for development; fixtures stay stub-based.
 
 ## 6. Contract tests
 
-- ml: `test_contract.py` loads the three exported packages with coremltools and checks names, shapes, dtypes, metadata keys and slot ordering on 4 images; asserts the compute-plan rules (no int `concat`, >= 95% of encoder ops ANE-preferred via `MLComputePlan`); asserts the stem equals `prepare_tokens_with_masks` elementwise (CLS, then registers, then patches; registers without position embedding). `bundle --check` validates `catalog.json` against `ml/src/livescope_ml/schema/catalog.v1.json`, the per-tier thumbnail counts and the size ceiling, and runs the tail on 4 fixture photos asserting the named top-1 (`classes.json[argmax]`) equals a hand-checked expectation.
-- app: `ModelContractTests` load the three stub models, check the same names, shapes, dtypes and metadata, check the group-offset interleaving into `FeatureFrame` and single-column reads from `z`, and decode a fixture `catalog.json`; a mismatch test checks that the `modelError` reason text names both ids; `CatalogTests` check per-tier thumbnail counts and that the named top-1 of the w3 sample-photo fixtures matches.
+- ml: `test_contract.py` loads the three exported packages with coremltools and checks names, shapes, dtypes (incl. `featureSum`, `featureCount`), metadata keys and slot ordering on 4 images; checks `featureSum` and `featureCount` against `z` reduced in PyTorch; asserts the compute-plan rules (no int `concat`, >= 95% of encoder ops ANE-preferred via `MLComputePlan`); asserts the stem equals `prepare_tokens_with_masks` elementwise (CLS, then registers, then patches; registers without position embedding). `bundle --check` validates `catalog.json` against `ml/src/livescope_ml/schema/catalog.v1.json`, the per-tier thumbnail counts and the size ceiling, and runs the tail on the committed owner fixture photos (`ml/tests/fixtures/owner-photos/`, 3-4 images with `expected.tsv`, ADR-040) asserting the named top-1 (`classes.json[argmax]`) equals the owner's hand-checked class; until those photos are committed the check is skipped with the visible reason "no labelled owner fixtures yet (ADR-040)".
+- app: `ModelContractTests` (host-less, ADR-042) load the three stub models from `app/Artifacts/` (path injected at build time; compiled with `MLModel.compileModel(at:)`; skipped with a clear message if `fetch-artifacts.sh --stub` has not run), check the same names, shapes, dtypes and metadata, the group-offset interleaving into `FeatureFrame`, single-column reads from `z` and `featureSum`/`featureCount`, and decode a fixture `catalog.json`; a mismatch test checks that the `modelError` reason text names both ids; `CatalogTests` check per-tier thumbnail counts from `thumbTiers` and the named top-1 on the committed owner fixtures (skipped with the same reason until they exist). A post-build script (`app/scripts/check-app-bundle.sh`), not a unit test, checks that each built `.app` contains three `.mlmodelc` directories.

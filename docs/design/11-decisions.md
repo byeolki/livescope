@@ -1,6 +1,6 @@
 # 11 Decision log
 
-Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). ADR style: each decision has a date, status, the decision, the reason and the rejected options. Reversals are struck through with the date, never deleted. "Tentative" means decided by the conductor and reviewed; "accepted" means confirmed by the owner. The review round of 2026-11-28 (reports in `docs/reviews/`) produced ADR-021 to ADR-037; the owner accepted the reviewers' recommended options for all of them.
+Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). ADR style: each decision has a date, status, the decision, the reason and the rejected options. Reversals are struck through with the date, never deleted. "Tentative" means decided by the conductor and reviewed; "accepted" means confirmed by the owner. The review rounds of 2026-11-28 (reports in `docs/reviews/`) produced ADR-021 to ADR-042; the owner accepted the reviewers' recommended options for all of them.
 
 ### ADR-001 Backbone: DINOv2 ViT-S/14 with registers at 224
 - 2026-11-28, tentative.
@@ -60,7 +60,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ### ADR-018 Split the head: ANE encoder + CPU top-k model
 - 2026-11-28, tentative, from spike A. ~~One fused Core ML package with in-graph top-k (design v0.1)~~ replaced 2026-11-28.
-- Decision: `LiveScopeEncoder` (backbone to block 10 + SAE encoder, outputs `z`, `featureMax`, `residual`) on the ANE, then `LiveScopeTopK` (grouped top-k) on the CPU.
+- Decision: `LiveScopeEncoder` (backbone to block 10 + SAE encoder, outputs `z`, `featureMax`, `residual`; `featureSum` and `featureCount` added by ADR-038) on the ANE, then `LiveScopeTopK` (grouped top-k) on the CPU.
 - Reason: measured on the M4 Pro ANE, the fused head took 16.5 ms p50, of which top-k and the int32 index outputs took ~13 ms; the split pair took 5.5 ms p50 with identical outputs. The "too large per frame" worry about `z` (4 MB) applies to copying it into Swift, not to handing it between two Core ML models (~1 ms in spike A).
 - Rejected: fp16 feature ids (inexact above 2048); in-graph int concat (whole model leaves the ANE); Swift top-k (numpy reference 5.4 ms; kept as the RISK-2 fallback).
 
@@ -68,7 +68,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 - 2026-11-28, tentative, from spike A. Encoder and tail `.cpuAndNeuralEngine`, top-k `.cpuOnly`. Reason: on `.cpuAndGPU` a fused top-32 returned wrong top-k (overlap 0.51), and GPU timings swung 2-3x while the GPU was shared with the display.
 
 ### ADR-020 Train a layer-11 SAE in R1 as a spare
-- 2026-11-28, tentative, from spike B. Reason: 200M tokens of SAE training is minutes of GPU time (11-30 min with a 3-5x slack factor), so a second SAE at layer 11 costs well under an hour of R1 and removes the R3 rental from the RISK-5 fallback path. Layer 11 adds no device latency worth noting (spike A: ~0.3 ms per block). If the 12/2 stub device check fails SC1, R1 trains layers 9 and 10 instead, so the layer-9 latency fallback has an SAE.
+- 2026-11-28, tentative, from spike B. Reason: 200M tokens of SAE training is minutes of GPU time (11-30 min with a 3-5x slack factor), so a second SAE at layer 11 costs well under an hour of R1 and removes the R3 rental from the RISK-5 fallback path. Layer 11 adds no device latency worth noting (spike A: ~0.3 ms per block). ~~If the 12/2 stub device check fails SC1, R1 trains layers 9 and 10 instead~~ replaced 2026-11-28 by ADR-039: on a failure R1 trains layers 9, 10 and 11, keeping the spare.
 
 ### ADR-021 Hackathon rules from the official Devpost page
 - 2026-11-28, accepted (owner). Source: https://arbiter-hacks-v1.devpost.com/. Deadline 2026-12-21 14:00 KST; criteria Technical Execution 35, Innovation & Originality 25, Completeness & Polish 25, Presentation & Demo Clarity 15; video 2-3 min on YouTube or Vimeo; public repo; writeup "what it does, how you built it, what you'd do next". The rules say nothing about build-period start, pre-existing work or release assets: our build start is the first commit (2026-11-28), a GitHub Release asset for models and catalog is fine, and the README states the attribution of datasets and pretrained weights. ~~Third-party aggregator page with a 15 Nov window~~ removed 2026-11-28; open question 1 and RISK-15 closed.
@@ -120,3 +120,18 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ### ADR-037 Owner's rough demo-scene photos by 12/2
 - 2026-11-28, accepted (owner action). 6-12 quick phone photos of the intended demo scenes by 12/2, used for parity tests, sample mode, the R1 early look and causal scene selection; generated fixtures until then; the 12/13 shoot becomes an optional re-shoot.
+
+### ADR-038 `featureSum` and `featureCount` encoder outputs in contract v1
+- 2026-11-28, accepted (owner, round-2 review). The encoder also outputs per-feature sum of `z` and count of active patches over the patches ([1, 8192] fp16 each; counts <= 256 are exact). Reason: the app's matched control needs mass and active-patch count for every active feature; reading them from the top-k slots would reintroduce the truncation ADR-024 removed, and scanning all of `z` contradicts "never copied whole". Candidates are filtered on these outputs and only the winner's column is read. Added before any code exists, so the contract stays version 1. Rejected: a vDSP pass over the frozen frame's `z` at pick time.
+
+### ADR-039 SC1 failure path: train layers 9, 10 and 11; 196 input allowed directly
+- 2026-11-28, accepted (owner, round-2 review). If the 12/2 stub device check fails SC1, the 196-input stub is checked on the device the same day; R1 then trains layers 9, 10 and 11 (keeping the layer-11 interpretability spare; a third SAE adds 11-30 minutes) at the input that passed, and the ladder may go straight to 196. The block split follows `livescope.layer`, and the grid size follows `livescope.input_size`, so neither changes the contract version. Reason: one block is ~0.3 ms on the M4 Pro, so layer 9 alone cannot rescue a p50 above 25 ms, while dropping layer 11 would remove the RISK-5 fallback.
+
+### ADR-040 Owner photos as committed named-top-1 fixtures in week 1
+- 2026-11-28, accepted (owner, round-2 review). 3-4 of the owner's 12/2 photos are committed in `ml/tests/fixtures/owner-photos/` (resized to 1024 px, EXIF stripped) with `expected.tsv` holding the owner's hand-checked ImageNet class. Until they arrive, the named-top-1 tests in ml and app skip with the visible reason "no labelled owner fixtures yet (ADR-040)". Reason: generated fixtures have no hand-checkable class, and waiting for the w3 sample set leaves the class-order check (RISK-20) untested for two weeks.
+
+### ADR-041 Committed ImageNet synset mapping
+- 2026-11-28, accepted (owner, round-2 review). `ml/src/livescope_ml/data/imagenet_synsets.tsv` (1000 lines, wnid and first lemma, sorted-WNID order) is generated once from https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json (public, no account; source SHA-256 `a1e7a966a1f601d39e4b43e119b3e7dd4a2ad3ea08cf69847cbaf021013767bc`, verified 2026-11-28 to hold 1000 sorted wnids from `n01440764` tench to `n15075141` toilet_tissue) and committed; the TSV's own hash is recorded in the w1-ml report and checked by a test, and names are cross-checked against torchvision's bundled category list. ~~ILSVRC2012 devkit `LOC_synset_mapping.txt`~~ replaced 2026-11-28: that file needs an account (Kaggle localisation package), and image-net.org was unreachable.
+
+### ADR-042 Stub handoff through the main checkout's `artifacts/`; ml stubs first; host-less app tests
+- 2026-11-28, accepted (owner, round-2 review). Both worktrees use the main checkout's gitignored `artifacts/`, resolved as `$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/artifacts`; `fetch-artifacts.sh --stub` reads from it by default. livescope-ml exports the stub set on 11/30 before any training code, so livescope-app never needs torch. App test targets are host-less logic tests in the `LiveScopeKit` package: they load models from `app/Artifacts/` through a build-time path, skip with a clear message when absent, never launch an app, open a window or touch the camera. The `.mlmodelc` presence check is a post-build script. Rejected: a throwaway stub exported by the app worker (needs torch, not the same graphs and sizes), app-hosted tests (would launch the Mac app and a camera prompt on the owner's screen).

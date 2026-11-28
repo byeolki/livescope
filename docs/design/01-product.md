@@ -33,11 +33,11 @@ Gates are pass/fail at the milestone named; others are targets checked in the ve
 
 | ID | Criterion | Threshold | When / where measured | Rubric |
 |-|-|-|-|-|
-| SC1 | Model latency (encoder + top-k) p50 on iPhone 16 Pro | <= 25 ms (target 12 ms; 5.5 ms on M4 Pro in spike A) | 12/2 with stub models (gates the start of R1), 12/4 with real models; HUD, manual check | Technical |
+| SC1 | Model latency (encoder + top-k) p50 on iPhone 16 Pro | <= 25 ms (target 12 ms; 5.5 ms on M4 Pro in spike A) | 12/2 with stub models (gates the start of R1), 12/5 with real models; HUD, manual check | Technical |
 | SC2 | Full camera loop rate, live view, static scene | gate >= 20 fps; 15-20 fps runs the RISK-1 ladder in [10-risks.md](10-risks.md); floor 15 fps after the ladder | HUD, manual check | Technical |
 | SC3 | Core ML fp16 vs PyTorch fp32 | patch cosine >= 0.99, top-10 overlap >= 80% | `ml` parity test | Technical |
 | SC4 | SAE quality on held-out COCO tokens | explained variance >= 75% (full dictionary), dead < 10%, training <= 8 h on one RTX 5090 | R1, `metrics.json` | Technical |
-| SC5 | Feature interpretability: 50 random features per trained layer, owner hand check of unlabelled crops | >= 60% meaningful | M1 (12/5), `ml/review/` CSV | Technical, Innovation |
+| SC5 | Feature interpretability: 50 random features per trained layer (from features with >= 12 example images; the excluded count is reported), owner hand check of unlabelled crops | >= 60% meaningful | M1 (12/5), `ml/review/` CSV | Technical, Innovation |
 | SC6 | VLM label accuracy, 50 random eligible features | >= 60% judged correct (honest number for the writeup) | M2 (12/10), `ml/review/` CSV | Polish |
 | SC6b | Accuracy of labels the app actually shows (shown-label features across the uniform, frequency-weighted and demo samples) | >= 85% judged correct; calibrates the confidence threshold | M2, `review score` | Polish |
 | SC7 | Raw model stability on a static scene | consecutive-frame top-5 Jaccard >= 0.6 (mean over 30 s) | HUD debug counter, manual check | Polish |
@@ -67,7 +67,7 @@ Judges (international, technical) and curious people who know nothing about SAEs
 
 ### F3 Inspect a patch (tap inspector)
 1. Tapping the image freezes the frame (live inference stops, the analysed frame stays on screen) and opens S2 Inspector as a sheet anchored to the tapped patch, which gets an outline.
-2. S2 lists that patch's active features, strongest first, grouped by Matryoshka level, each with label, confidence marker, activation bar and up to 2 example crops.
+2. S2 lists that patch's active features, strongest first, grouped by Matryoshka level, each with label ("Feature #id" while the catalog is interim), confidence marker, activation bar and up to 2 example crops.
 3. Tapping another patch while frozen updates S2 in place. Tapping a feature row opens S4 Feature detail. "Resume" (the sheet's only button) closes S2 and resumes live inference.
 
 ### F4 Matryoshka zoom
@@ -125,7 +125,7 @@ Layout (iPhone portrait): the analysed square camera frame fills the width, cent
 - States: `default`, `noResults` ("No feature matches '<query>'." + "Clear search"), `catalogMissing` (same reason text as S1 `modelError`).
 
 ### S4 Feature detail
-- Header: label, level, id, confidence in plain words ("Label checked on 16 held-out examples and 16 look-alikes: 94% right", from the attainable grid in [03-ml-pipeline.md](03-ml-pipeline.md) section 8.3). Example grid: up to 4 crops (2 for unlabelled features). Stats: fires in N% of patches, typical strength. Actions: "Find in camera", "Ablate". Photo credits for all crops are listed in About (S6); `attributions.json` holds the per-crop mapping.
+- Header: label, level, id, confidence in plain words ("Label checked on 16 held-out examples and 16 look-alikes: 94% right", from the attainable grid in [03-ml-pipeline.md](03-ml-pipeline.md) section 8.3). Example grid: up to 4 crops (up to 2 for unlabelled features; counts come from the catalog's `thumbTiers`). Stats: fires in N% of patches, typical strength. Actions: "Find in camera", "Ablate". Photo credits for all crops are listed in About (S6); `attributions.json` holds the per-crop mapping.
 - States: `default`, `unlabelled` (label line reads "No reliable label yet" and the examples carry the explanation), `dense` (feature fires almost everywhere; note "Fires on most images; not shown in the live rail").
 
 ### S5 Causal view

@@ -1,6 +1,6 @@
 # LiveScope design
 
-Version 1.1-draft, 2026-11-28. Single source of truth for LiveScope. The spec is split into numbered parts; this index carries the summary, the gates and the change log. Normative content changes only with the owner's approval and a new log entry.
+Version 1.2-draft, 2026-11-28. Single source of truth for LiveScope. The spec is split into numbered parts; this index carries the summary, the gates and the change log. Normative content changes only with the owner's approval and a new log entry.
 
 Point an iPhone at anything and see, live and on-device, which interpretable features a vision transformer uses, patch by patch, from coarse to fine, and what happens to the model's own answer when one is removed.
 
@@ -20,10 +20,10 @@ Hackathon: Arbiter Hacks V1, General track, deadline 2026-12-21 14:00 KST; crite
 | [08-demo-and-writeup.md](08-demo-and-writeup.md) | rules, video shot list and production plan, writeup outline, README and gallery |
 | [09-schedule.md](09-schedule.md) | milestones, day plan, GPU rentals, cut tiers, open questions for the owner |
 | [10-risks.md](10-risks.md) | risks, mitigations, measured fallback triggers |
-| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-037) |
+| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-042) |
 | [12-licensing.md](12-licensing.md) | licences and attribution |
 
-Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml-export.md), [spike-sae-throughput.md](../research/spike-sae-throughput.md), [spike-labeling.md](../research/spike-labeling.md). Reviews: `docs/reviews/2026-11-28-design-fable-5-2.json`, `docs/reviews/2026-11-28-verify-opus-5.json`. Plans: `docs/plans/livescope-w{1,2,3}-{ml,app}.md`, `livescope-w2-video.md`, `livescope-w4-ship.md`.
+Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml-export.md), [spike-sae-throughput.md](../research/spike-sae-throughput.md), [spike-labeling.md](../research/spike-labeling.md). Reviews: `docs/reviews/2026-11-28-design-fable-5-2.json`, `docs/reviews/2026-11-28-verify-opus-5.json`, `docs/reviews/2026-11-28-round2-fable-5-2.json`. Week-1 plans are `ready-for-implementation`; later plans stay drafts until their milestone. Plans: `docs/plans/livescope-w{1,2,3}-{ml,app}.md`, `livescope-w2-video.md`, `livescope-w4-ship.md`.
 
 ## Summary of the design
 
@@ -39,7 +39,7 @@ Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml
 
 | Gate | Threshold | When |
 |-|-|-|
-| Model latency (encoder + top-k) on iPhone 16 Pro | p50 <= 25 ms; camera loop >= 20 fps (15-20 fps runs the fallback ladder) | 12/2 stub (gates R1), 12/4 real |
+| Model latency (encoder + top-k) on iPhone 16 Pro | p50 <= 25 ms; camera loop >= 20 fps (15-20 fps runs the fallback ladder) | 12/2 stub (gates R1), 12/5 real |
 | Core ML fp16 vs PyTorch | patch cosine >= 0.99, top-10 feature overlap >= 80% | M1 |
 | SAE | explained variance >= 75%, dead < 10%, training <= 8 h | M1 |
 | Interpretability | 50 random features per layer hand-checked (unlabelled): >= 60% meaningful | M1 |
@@ -57,3 +57,4 @@ Full list with IDs SC1-SC13 in [01-product.md](01-product.md) section 4, test ma
 | 0.1 | 2026-11-28 | first tentative decisions and gates |
 | 1.0-draft | 2026-11-28 | full spec split into parts 01-12; datasets changed to COCO (training) and Open Images (crops) (ADR-004); MobileCLIP scoring replaced with VLM held-out detection (ADR-008); causal readout fixed to DINOv2's linear head (ADR-007, ADR-010); per-level top-k slots (ADR-014); head split into ANE encoder + CPU top-k after spike A (ADR-018, ADR-019); layer-11 spare SAE in R1 after spike B (ADR-020); spike results added |
 | 1.1-draft | 2026-11-28 | fixes from two independent reviews (`docs/reviews/`). Blocker: encoder token-assembly order corrected to DINOv2's (registers inserted after the position embedding). Owner facts and decisions logged as ADR-021 to ADR-037: official Devpost rules and rubric names, question 1 and RISK-15 closed (ADR-021); unsigned Mac zip and iPhone reinstall before capture (ADR-022); early validation in R1 and layer choice at M1 (ADR-023); exact Spotlight and ablation from `z` columns, causal view on the frozen frame (ADR-024); control matched on mass and spread with a random-direction fallback, SC9 as effect size, SC9b (ADR-025); zoom criterion SC12, level-aware rail, RISK-17 (ADR-026); Mac target as the phone layout from w1 (ADR-027); video skeleton in week 2, ablation cold open, gallery (ADR-028); day-sized cut tiers (ADR-029); visual-direction checkpoint (ADR-030); offscreen snapshot renderer (ADR-031); 80 px thumbnails (ADR-032); hard-negative scoring and SC6b (ADR-033); simplifications (ADR-034); Open Images caveat and owner-photo fallback (ADR-035); pinned `classes.json` (ADR-036); owner photos by 12/2 (ADR-037). Also: slot overflow metric and provisional slots (RISK-18), SC13 classifier agreement, budgets at the 20 fps floor, licensing text corrected (COCO terms, Open Images no-warranty, DINOv2 NOTICE, WordNet), citations corrected. |
+| 1.2-draft | 2026-11-28 | fixes from the round-2 review (`docs/reviews/2026-11-28-round2-fable-5-2.json`). Owner decisions: `featureSum` and `featureCount` encoder outputs in contract v1 for exact control matching (ADR-038); on an SC1 failure R1 trains layers 9, 10 and 11 and the 196 input may be taken directly (ADR-039); 3-4 owner photos committed as named-top-1 fixtures, tests skip until then (ADR-040); committed synset mapping with source URL and hash (ADR-041); stub handoff through the main checkout's `artifacts/`, ml stubs first, host-less app tests (ADR-042). Also: interim-catalog eligibility for rail, Map and inspector; w1-ml task order (stub 11/30, T9a/T9b split, R1 as one session with export and parity on the Mac afterwards); staged SC10 allowlist; colour-probe via a fixture frame and expected residual; `thumbTiers` in the catalog; SC5 sampling floor; cut-by dates and the still-cuttable-in-M3 list; later-week ordering slips; stale section references. |

@@ -61,17 +61,20 @@ livescope/
     src/livescope_ml/...
     tests/
     review/                                 small CSVs from the owner's hand checks (committed)
+    src/livescope_ml/data/imagenet_synsets.tsv   pinned class names (ADR-041)
+    tests/fixtures/owner-photos/            3-4 owner photos + expected.tsv (ADR-040)
     README.md                               vast.ai runbook
   app/                                      livescope-app
     project.yml                             xcodegen
     Packages/LiveScopeKit/                  local Swift package (shared core + UI)
     iOS/, macOS/                            thin app targets
-    scripts/fetch-artifacts.sh              copies a built artifact set into app/Artifacts/ (gitignored; compiled by Xcode)
+    scripts/fetch-artifacts.sh              copies a built artifact set (default: the shared stub) into app/Artifacts/ (gitignored; compiled by Xcode)
+    scripts/check-app-bundle.sh             post-build check: three .mlmodelc in each built .app
     Fixtures/                               tiny contract fixtures (8-feature stub catalog, fixture frames) used by tests
     Packages/LiveScopeKit/Tests/__Snapshots__/   the single snapshot reference folder
 ```
 
-Large artifacts live outside git: `ml/.cache/` (weights), `ml/runs/<run-id>/` (checkpoints, stats), `artifacts/<sae-id>/` (release set). All are in `.gitignore`. Release artifact sets are uploaded as a GitHub Release asset only with the owner's approval (publishing is on the escalate list).
+Large artifacts live outside git: `ml/.cache/` (weights), `ml/runs/<run-id>/` (checkpoints, stats), `artifacts/<sae-id>/` and `artifacts/stub/` (release and stub sets). All are in `.gitignore`. `artifacts/` in the main checkout is the one handoff location between the ml and app worktrees (ADR-042), resolved from any worktree as `$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/artifacts`. Release artifact sets are uploaded as a GitHub Release asset only with the owner's approval (publishing is on the escalate list).
 
 ## 3. `ml/` package `livescope_ml`
 
@@ -113,8 +116,8 @@ Swift 6 language mode, strict concurrency, iOS 17.0+ and macOS 14.0+ (ADR-011). 
 | `LiveScopeKit` (local SwiftPM package, products below) | library | everything shared |
 | `LiveScope` | iOS app | `@main` App, Info.plist (camera usage string), asset catalog, the three models in its Sources phase (compiled to `.mlmodelc`) and the catalog folder; passes model URLs into the engines |
 | `LiveScopeMac` | macOS app, from w1 | `@main` App, one fixed-aspect window showing the phone layout, camera entitlement, sandbox, same models and catalog |
-| `LiveScopeKitTests` | unit test bundle (runs on macOS and iOS simulator) | Swift Testing tests for core |
-| `LiveScopeSnapshotTests` | iOS simulator test bundle | screen-state snapshots, light and dark, via the offscreen frame renderer; coverage test over the state enum |
+| `LiveScopeKitTests` | host-less test target in the `LiveScopeKit` package (macOS via `swift test`, iOS simulator via `xcodebuild`) | Swift Testing tests; models from `app/Artifacts/` via a build-time path, skipped when absent; never launches an app or touches the camera (ADR-042) |
+| `LiveScopeSnapshotTests` | host-less test target in the `LiveScopeKit` package | screen-state snapshots, light and dark, via the offscreen frame renderer; coverage test over the state enum with the staged `pendingStates` allowlist |
 
 `LiveScopeKit` products and modules:
 

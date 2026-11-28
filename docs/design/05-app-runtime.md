@@ -15,10 +15,10 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 1. Take the centred square of side `min(width, height)` from the BGRA buffer (no copy; a vImage buffer view with an offset).
 2. Scale to 224x224 with `vImageScale_ARGB8888` (high-quality resampling flag off; measured cost is part of the w1-app report) into a `CVPixelBuffer` from a `CVPixelBufferPool` of 3 IOSurface-backed BGRA buffers.
-3. Wrap with `MLFeatureValue(pixelBuffer:)`. The model's input is an RGB image type; Core ML handles BGRA to RGB [verify in w1-app: unit test feeds a known BGRA buffer to the stub model and checks channel order via a colour-probe output].
+3. Wrap with `MLFeatureValue(pixelBuffer:)`. The model's input is an RGB image type; Core ML handles BGRA to RGB [verify in w1-app: the stub set's fixture frame goes through `Preprocessor` and the stub encoder, and the `residual` rows must match the PyTorch rows shipped with it at cosine >= 0.99, which fails on swapped channels and also checks crop and scale (04 section 5)].
 4. Normalisation (ImageNet mean/std) happens inside the model, so the app never touches float pixels.
 
-`PatchGrid` defines the geometry used by crop, display and hit testing: the analysed square in buffer coordinates, its 16x16 patch cells, and the mapping from view coordinates to that square for the current layout (aspect-fit square inside the camera area). Crop and hit testing share this one type so they cannot drift apart.
+`PatchGrid` defines the geometry used by crop, display and hit testing: the analysed square in buffer coordinates, its n x n patch cells (n = 16 at 224, from the model's `livescope.input_size`), and the mapping from view coordinates to that square for the current layout (aspect-fit square inside the camera area). Crop and hit testing share this one type so they cannot drift apart.
 
 ## 3. Concurrency and frame dropping
 
@@ -66,7 +66,7 @@ sequenceDiagram
 All parameters are time-based so behaviour does not change when the frame rate drops. With frame interval `dt` seconds and time constant `tau`, `alpha = 1 - exp(-dt / tau)` (`alpha = 1` when `tau = 0`).
 
 ### 5.1 Per-frame feature score
-For each feature `f` eligible at the current level (not dense; labelled unless "Show unlabelled" is on):
+For each feature `f` eligible at the current level (not dense; labelled unless "Show unlabelled" is on). With an interim catalog (`interim: true`) every non-dead, non-dense feature is eligible, "Show unlabelled" is forced on, features show as "Feature #id" and the HUD shows "interim catalog", so the rail and Map work from 12/6 (04 section 4):
 
 `s_f = (1 / 256) * sum over patches p of min(v_pf / scale_f, 1.5)`
 
@@ -115,7 +115,7 @@ Mechanism and rationale are in [06-causal-demo.md](06-causal-demo.md). Steps per
 4. Softmax each row; publish `CausalReadout`.
 
 Control selection, re-picked at most every 2 s in live mode so its row does not flicker (ADR-025):
-- Matched feature `g`: active in the frame, not dense, not `f`, with total mass `sum_p z_pg` within 0.5x-2x of `f`'s and active-patch count within 0.5x-2x of `f`'s; the nearest on mass wins.
+- Matched feature `g`: active in the frame, not dense, not `f`, with total mass (`featureSum`) within 0.5x-2x of `f`'s and active-patch count (`featureCount`) within 0.5x-2x of `f`'s; the nearest on mass wins. Candidates are filtered on these two 8,192-value outputs (a vDSP pass, < 0.1 ms) and only the winner's column is read (ADR-038).
 - Fallback when none qualifies: a random direction `r_f` (unit vector from a seed fixed per feature `f`, scaled to length `1 / c` like every decoder row) applied with `f`'s own per-patch coefficients, `x_p <- x_p - z_pf * r_f`. The row is labelled "Without a random direction". The row is never empty.
 
 Display:
@@ -137,7 +137,7 @@ The ceilings below stay inside the SC2 gate of 20 fps (50 ms per frame) in both 
 | SwiftUI updates | main | 4 ms each | 2 ms, at <= 10 Hz | rail diffing |
 | Live view total | | 38 ms (26 fps) | 18.5 ms (54 fps) | sum of the rows above |
 | Causal edit | CPU | 1 ms | 0.5 ms | vDSP |
-| Tail model, batch 3 | ANE | 7 ms | 5 ms [verify on device] | 1.7 ms on M4 Pro (spike A) |
+| Tail model, batch 3 | ANE | 7 ms | 5 ms [verify on device] | 1.7 ms on M4 Pro for 2 blocks (L = 10, spike A); about 0.8 ms more (L = 9) or less (L = 11) per block at batch 3 |
 | S5 live total | | 46 ms (22 fps) | 24 ms (41 fps) | live total + edit + tail; the demo's most important screen |
 | Camera to display latency | end to end | 80 ms | 60 ms | measured with frame timestamps |
 
@@ -146,7 +146,7 @@ The HUD shows fps (displayed outputs per second over the last 2 s), model p50/p9
 Fallback ladder (from [10-risks.md](10-risks.md) RISK-1 and RISK-2), applied in order and re-measured after each step:
 1. Loop at 15-20 fps with encoder + top-k within its gate (the loop is bound elsewhere): rail SwiftUI refresh 10 -> 5 Hz and HUD 2 -> 1 Hz; per-patch EMA only for rail and Spotlight features (already the default).
 2. Encoder + top-k p50 > 25 ms: encoder on `.all` (never the top-k model).
-3. Still over: read layer 9 (needs the layer-9 SAE, so R1 trains layers 9 and 10 when the 12/2 stub check fails); then input 196x196 (14x14 patches).
+3. Still over: input 196x196 (14x14 = 196 patches, about 25% fewer tokens), which may be taken directly (ADR-039), or read layer 9 (one block fewer, ~0.3 ms on the M4 Pro, so it only helps near the gate). If the 12/2 stub check fails SC1, the 196 stub is checked on the device the same day, and R1 trains layers 9, 10 and 11, at 196 if that is the input chosen.
 4. Top-k step alone > 4 ms: Swift top-k (04 section 2.2).
 5. Loop still below 15 fps: process every second frame. Only in this step the display shows every camera frame with the last overlay (an explicit exception to ADR-015; the overlay then lags by one analysed frame and can visibly trail fast motion).
 

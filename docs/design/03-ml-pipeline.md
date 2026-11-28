@@ -18,11 +18,11 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 | Held-out training eval | 2,000 images removed from `train2017` by seeded id hash | 512k patch tokens, stored once as a single fp16 `.npy` (393 MB) | as above | Reconstruction metrics on the training distribution; SC4's dead fraction is measured here. |
 | Early stats and crops (R1) | Open Images V7 `validation`, seeded 5,500-image subset of CC BY 2.0 images (5,000 for stats and crops, 500 for SC9) | ~5,500 images [verify download size; expected 1-2 GB] | as next row | Lets SC5, SC9 and SC12 be measured on 12/4-12/5 for both layers, and gives the interim catalog real thumbnails (ADR-023). |
 | Feature statistics, example crops, labels (R2) | Open Images V7 `validation`, all images whose licence passes the filter | up to 41,620 images (https://storage.googleapis.com/openimages/web/factsfigures_v7.html) [verify download size] | Images listed as CC BY 2.0, with per-image `Author`, `AuthorProfileURL`, `OriginalURL`, `License` in the image-info CSV (https://storage.googleapis.com/openimages/web/download_v7.html). Google adds: "we make no representations or warranties regarding the license status of each image and you should verify the license for each image yourself." | Crops are shown publicly in the app; CC BY 2.0 allows that with attribution, and the CSV gives us the author for every crop. A different dataset from training also shows features generalise. |
-| App sample photos, demo scenes, fixtures | The owner's own photos: 6-12 rough phone photos of the intended demo scenes by 12/2, optional re-shoot by 12/13 (ADR-037) | 6-12 | owner's | No licence question. Used for parity tests, sample mode, the R1 early look and causal scene selection. Until they arrive, generated fixtures. |
+| App sample photos, demo scenes, fixtures | The owner's own photos: 6-12 rough phone photos of the intended demo scenes by 12/2, optional re-shoot by 12/13 (ADR-037) | 6-12 | owner's | No licence question. Used for parity tests, sample mode, the R1 early look and causal scene selection. 3-4 of them are committed in week 1 (resized to 1024 px, EXIF stripped) with the owner's hand-checked ImageNet class as named-top-1 fixtures in `ml/tests/fixtures/owner-photos/` (ADR-040). Until they arrive, generated fixtures, and the named-top-1 tests skip with a visible reason. |
 
 Rejected (ADR-004): ImageNet-1k (gated, terms allow only non-commercial research and educational use and are silent on redistributing derived artefacts and images, https://huggingface.co/datasets/ILSVRC/imagenet-1k; 167 GB; object-centred); SA-1B (research-only licence, https://ai.meta.com/datasets/segment-anything/); LAION (provenance); COCO images as crops (no per-image licence to filter on). Open Images train for SAE training was rejected for size and download time on a rented box; it is the fallback if COCO features look too narrow.
 
-Every Open Images image used for a crop must have `License` equal to the CC BY 2.0 URL in the CSV; others are skipped. `attributions.json` (section 10) lists author, original URL and licence for each bundled crop, and the README and About carry Google's no-warranty sentence (ADR-035). Fallback if Open Images cannot be used (RISK-11): crops come only from the owner's own photos, 2 per feature.
+Every Open Images image used for a crop must have `License` equal to the CC BY 2.0 URL in the CSV; others are skipped. `attributions.json` (section 11) lists author, original URL and licence for each bundled crop, and the README and About carry Google's no-warranty sentence (ADR-035). Fallback if Open Images cannot be used (RISK-11): crops come only from the owner's own photos, 2 per feature.
 
 ## 3. Activation streaming and sampling
 
@@ -57,7 +57,8 @@ Matryoshka BatchTopK SAE (ADR-002).
 - Logging: every 500 steps append to `metrics.jsonl`: step, tokens, loss terms, normalised MSE per prefix, L0 total and per group, dead fraction total and per group, theta estimate, tokens/s, GPU memory.
 - Checkpointing (ADR-034): model-only checkpoints (SAE weights, `theta` estimate, normalisation) every 2,500 steps and at the end, keep the last 3. A run is 11-30 minutes (spike B), so a preempted run is simply restarted; there is no optimiser or loader-position resume.
 - Time budget: <= 8 h on one RTX 5090 (gate SC4). Spike B: ~57 MFLOP per token per step, so 200M tokens take an estimated 11-30 min including a 3-5x slack factor; extraction runs at an estimated 3k-6k images/s and is paced by JPEG decoding.
-- Layers trained in R1: layer 10 and the spare layer 11 (ADR-020). If the 12/2 stub device check fails SC1 (RISK-1 in [10-risks.md](10-risks.md)), R1 trains layers 9 and 10 instead.
+- Layers trained in R1: layer 10 and the spare layer 11 (ADR-020). If the 12/2 stub device check fails SC1 (RISK-1 in [10-risks.md](10-risks.md)), R1 trains layers 9, 10 and 11, and at input 196 if the 196 stub passed on the device that day (ADR-039); a third SAE adds 11-30 minutes.
+- Where things run: the rental trains, evaluates on PyTorch, computes stats, crops, SC9 and SC12, and copies back `sae.safetensors`, `config.json`, `metrics.json`, `causal.json`, `zoom.json`, `stats.parquet`, `top_examples.parquet` and the rendered crops. Core ML export, parity, compute-plan checks, `demo-image`, review sheets and the interim bundle run on the Mac afterwards, because Core ML prediction and `MLComputePlan` need macOS.
 
 ## 6. Metrics
 
@@ -114,7 +115,7 @@ MobileCLIP was the original scorer but its weights are under a research-only App
 
 ### 8.4 Owner review
 Two passes, both static HTML contact sheets written by `livescope review build` (no server; the owner opens the file):
-- M1 (12/5), unlabelled, for both trained layers: 50 uniformly sampled non-dead features per layer (seeded), each with its 12 top crops. The owner marks `meaningful (y/n)`. This gives SC5 per layer and feeds the layer choice.
+- M1 (12/5), unlabelled, for each trained layer: 50 features sampled uniformly (seeded) from the non-dead features with at least 12 distinct example images in the 5,000-image subset, each with its 12 top crops; the report states per layer how many non-dead features fell below that floor, so rare features are neither judged on too few crops nor silently ignored. The owner marks `meaningful (y/n)`. This gives SC5 per layer and feeds the layer choice.
 - M2 (12/10), labelled, for the chosen layer: 50 uniformly sampled eligible features, 25 sampled in proportion to firing frequency (what users actually see), and up to 30 demo candidates; per feature the label, confidence, 12 top crops and 4 held-out crops. Columns `feature_id, meaningful (y/n), label_correct (y/n), better_label`.
 - `livescope review score`: SC5 (share meaningful, uniform sample), SC6 (share label correct, uniform sample), SC6b (share correct among features with a shown label, across all three samples) and the calibrated confidence threshold.
 - Demo features: chosen from features strongly active on the owner's demo-scene photos; `better_label` overrides the VLM label (`labelSource = manual`).
@@ -134,7 +135,8 @@ Basis shared with spike C: ~7,000 eligible features (8,192 is the upper bound), 
 
 `livescope zoom-check` on 200 images of the R1 subset, for both layers, using a Python port of the app's rail rule ([05-app-runtime.md](05-app-runtime.md) section 5, single frame, no EMA) and Map rule:
 - Map change: median share of covered patches whose dominant rail feature differs between Coarse and Fine; target >= 30%.
-- Fine-only coverage: median share of patches where a reserved G1/G2 rail feature is the Map's dominant feature at Fine; target >= 10%.
+- Fine-only coverage: median share of patches where a G2 feature in a reserved rail slot is the Map's dominant feature at Fine; target >= 10%.
+- Eligibility at M1 is the interim one (every non-dead, non-dense feature, as the app does with an interim catalog). w2-ml T7 re-runs `zoom-check` restricted to `labelShown` features once the threshold is calibrated, since SC12 on all features need not hold for the shown ones.
 - Reported alongside: EV_512 / EV_2048 / EV_8192, and the Jaccard between Coarse and Fine top-5 under pure score ranking (no reservation), which shows how far the dictionary itself diverges.
 - `livescope demo-image` at all three levels on 5 owner photos for the M1 review.
 
@@ -150,4 +152,4 @@ A release set lives in `artifacts/<sae-id>/` (not in git; `sae-id` = first 12 he
 | `FeatureCatalog/` | catalog bundle, see [04-model-contract.md](04-model-contract.md) section 4 (interim in w1, labelled in w2) | app |
 | `causal.json`, `zoom.json`, `review score` output | SC9, SC9b, SC12, SC5, SC6, SC6b numbers | README, writeup |
 
-`livescope bundle --check` validates the catalog against the contract, the per-tier thumbnail counts, the size ceiling and the named top-1 of the fixture photos, and fails the build if any is violated. `livescope gallery` renders `docs/gallery/` from the release set and the owner's sample photos ([08-demo-and-writeup.md](08-demo-and-writeup.md) section 3).
+`livescope bundle --check` validates the catalog against the contract, the per-tier thumbnail counts, the size ceiling and the named top-1 of the committed owner fixture photos (skipped with a visible reason until they exist, ADR-040), and fails the build if any is violated. `livescope gallery` renders `docs/gallery/` from the release set and the owner's sample photos ([08-demo-and-writeup.md](08-demo-and-writeup.md) section 3).

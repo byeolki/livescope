@@ -9,7 +9,7 @@ Principle (ADR-023): every never-cut claim is first measured as soon as its inpu
 | Milestone | Dates | Exit criteria | Plans |
 |-|-|-|-|
 | M0 Design frozen | 11/28-11/29 | two independent reviews done (2026-11-28), findings resolved, owner approves | conductor |
-| M1 Pipeline and early validation | 11/29-12/5 | SC1 on device with stub models (12/2) and real models (12/4); SC3; SC4 for both layers; SC5, SC9, SC12, SC13 and slot overflow for both layers; layer chosen; slot layout confirmed or contract 2 issued; interim catalog built; app shows the live overlay with HUD on iOS and Mac; visual direction approved | [w1-ml](../plans/livescope-w1-ml.md), [w1-app](../plans/livescope-w1-app.md) |
+| M1 Pipeline and early validation | 11/29-12/5 | SC1 on device with stub models (12/2) and real models (12/5); SC3; SC4 for both layers; SC5, SC9, SC12, SC13 and slot overflow for both layers; layer chosen; slot layout confirmed or contract 2 issued; interim catalog built; app shows the live overlay with HUD on iOS and Mac; visual direction approved | [w1-ml](../plans/livescope-w1-ml.md), [w1-app](../plans/livescope-w1-app.md) |
 | M2 Features | 12/6-12/12 | labelled catalog with confidence; SC6, SC6b, SC9b; app has rail (level-aware), Map, inspector, browser, detail, level control and all S1-S4 states snapshotted; Mac unsigned-zip dry run; video skeleton with placeholder footage; first rehearsal capture | [w2-ml](../plans/livescope-w2-ml.md), [w2-app](../plans/livescope-w2-app.md), [w2-video](../plans/livescope-w2-video.md) |
 | M3 Causal and polish | 12/13-12/17 | S5 on device (frozen and live); Settings/About/Intro; stabiliser tuned (SC7/SC8); every state snapshotted (SC10); size (SC11); final release set and gallery; second rehearsal; iPhone reinstalled for capture | [w3-ml](../plans/livescope-w3-ml.md), [w3-app](../plans/livescope-w3-app.md) |
 | M4 Ship | 12/18-12/21 14:00 | video, writeup, README, release assets, repo public, submitted | [w4-ship](../plans/livescope-w4-ship.md) |
@@ -18,14 +18,14 @@ Principle (ADR-023): every never-cut claim is first measured as soon as its inpu
 
 | Date | livescope-ml | livescope-app | conductor / owner |
 |-|-|-|-|
-| 11/29 Sun | w1-ml T1-T2 scaffold, backbone | w1-app T1 scaffold with iOS and Mac targets, T2 core types | design approved; plans sent |
-| 11/30 Mon | T3 streaming, T4 SAE | T3 camera + preprocess | merge scaffolds |
-| 12/1 Tue | T5 train, T6 eval (incl. slot overflow, agreement) | T4 engine + HUD on stub | |
-| 12/2 Wed | T7 export + parity, stub set; T8 Open Images subset listing, stats, crops, review sheets, causal, zoom-check (CPU tests) | T5 Metal + offscreen renderer; T6 visual-direction stills | owner: first device install (SC1 with stub; gates R1), visual-direction review, 6-12 rough demo-scene photos |
-| 12/3 Thu | T9 runbook; R1 (owner approves, only after the 12/2 SC1 result): train both layers | T7 states + snapshot mechanism; T8 artefacts and contract tests | owner approves and starts R1 per runbook, or lets the worker start it |
-| 12/4 Fri | R1: eval, Open Images subset stats and crops, SC9, SC12, unlabelled sheets, export both layers, interim catalogs | swap in real models; Mac smoke build | device check: SC1/SC2 with real models (owner, 15 min) |
-| 12/5 Sat | w1 report; buffer | w1 report; buffer | M1 gate: owner fills 2 x 50 unlabelled rows (~30 min), reads SC9/SC12/demo-image; layer and slots decided |
-| 12/6 Sun | w2-ml T1 full Open Images listing, T2 labeller | w2-app T1-T2 catalog (interim, real data), stabiliser | merge w1; contract 2 if slots change |
+| 11/29 Sun | w1-ml T1 scaffold, T2 backbone | w1-app T1 scaffold with iOS and Mac targets and host-less tests, T2 core types | design approved; plans sent |
+| 11/30 Mon | T3 SAE module, T4 export + stub set to the shared `artifacts/stub/` (end of day), synset TSV | T3 artefacts and test wiring (finished when the stub lands), T4 capture + preprocess | merge scaffolds |
+| 12/1 Tue | T5 streaming, T6 train | T4 colour/preprocessing test on the stub fixture frame, T5 engine + HUD | |
+| 12/2 Wed | T7 eval, T8 parity; `stub-196` the same day if SC1 fails | T6 Metal + offscreen renderer, T7 visual-direction stills | owner: device install with the stub (SC1; gates R1), visual-direction review, 6-12 rough photos with expected classes for 3-4 |
+| 12/3 Thu | T9a Open Images subset, stats, crops, interim bundle, unlabelled sheet; commit owner fixtures | T8 S1 states, snapshots, staged allowlist | |
+| 12/4 Fri | T9b causal, zoom-check, demo-image; T10 runbook; R1 starts in the evening if all tests pass and the owner approves | Mac smoke build; T9 check scripts | owner approves R1 |
+| 12/5 Sat | R1 ends (one continuous session, <= 5 h); on the Mac: export, parity, compute plan, demo-image, review sheets, interim bundles; w1 report | swap in real models; w1 report | device check with real models + Mac webcam check (owner, 20 min); M1 gate: owner fills the unlabelled rows (~30 min), reads SC9/SC12/demo-image; layer and slots decided |
+| 12/6 Sun | w2-ml T1 full Open Images listing, T2 VLM grids | w2-app T1-T2 catalog (interim, real data), stabiliser | merge w1; contract 2 if slots change |
 | 12/7 Mon | T3 scoring with hard negatives | T3 rail + Map | |
 | 12/8 Tue | R2 (owner approves): full stats, labels, scoring, SC9b | T4 inspector, T5 level control | |
 | 12/9 Wed | T5 labelled review sheet, T6 bundle | T6 browser, detail; Mac unsigned-zip dry run | start w2-video worker (12/9-12/12) |
@@ -48,11 +48,11 @@ Buffers: half-days on 12/5 and 12/12, all of 12/17 for features, and 16 hours be
 
 | Rental | When | Work | Expected hours | Expected cost |
 |-|-|-|-|-|
-| R1 | 12/3-12/4, after the 12/2 SC1 device result | download COCO (~38 GB) and the 5,500-image Open Images subset; train layer 10 and the spare layer 11 (or 9 and 10 if SC1 failed), 200M tokens each; eval; subset stats and crops; SC9; SC12; unlabelled sheets; export both; interim catalogs | <= 5 h (spike B: training 11-30 min per SAE; setup and downloads dominate) | <= $6 at ~$0.5-1.1/h (https://getdeploying.com/gpus/nvidia-rtx-5090) |
+| R1 | one continuous session 12/4 evening - 12/5, after the 12/2 SC1 device result and with all w1-ml tests passing | download COCO (~38 GB) and the 5,500-image Open Images subset; train layer 10 and the spare layer 11 (layers 9, 10 and 11, possibly at input 196, if SC1 failed; ADR-039), 200M tokens each; eval; subset stats and crops; SC9; SC12; copy back weights, JSON outputs, stats and crops. Export, parity, compute plan, review sheets and interim bundles run on the Mac afterwards (Core ML needs macOS) | <= 5 h (spike B: training 11-30 min per SAE; setup and downloads dominate) | <= $6 at ~$0.5-1.1/h (https://getdeploying.com/gpus/nvidia-rtx-5090) |
 | R2 | 12/8 | full Open Images val stats and crops, labels, scoring, SC9b for the chosen layer | <= 4 h | <= $5 |
 | R3 (contingency) | 12/13-12/14 | only if a fallback needs a retrain or relabel after R1 and R2 ended | <= 3 h | <= $4 |
 
-Total <= $15. Offer filter: >= 16 vCPUs (JPEG decode paces extraction, spike B), >= 64 GB RAM, >= 1 Gbps download, >= 150 GB NVMe. The disk figure is derived for this design: COCO zips 38 GB + extracted ~40 GB + Open Images subset ~2 GB (full val in R2 [verify size]) + an optional cached-activation set for reruns (241k images x 128 patches x 768 B, ~23 GB) + weights, checkpoints and environment ~20 GB, about 125 GB. Spike B's 250 GB was sized for ImageNet. The runbook (`ml/README.md`, w1-ml T9) has exact commands; the worker prepares it, the owner (or the worker, after the owner says go) starts the instance and destroys it at the end.
+Total <= $15. Offer filter: >= 16 vCPUs (JPEG decode paces extraction, spike B), >= 64 GB RAM, >= 1 Gbps download, >= 150 GB NVMe. The disk figure is derived for this design: COCO zips 38 GB + extracted ~40 GB + Open Images subset ~2 GB (full val in R2 [verify size]) + an optional cached-activation set for reruns (241k images x 128 patches x 768 B, ~23 GB) + weights, checkpoints and environment ~20 GB, about 125 GB. Spike B's 250 GB was sized for ImageNet. The runbook (`ml/README.md`, w1-ml T10) has exact commands; the worker prepares it, the owner (or the worker, after the owner says go) starts the instance and destroys it at the end.
 
 ## 4. Cut tiers
 
@@ -60,18 +60,20 @@ Already out of scope: multiple backbones, layer switching, on-device text search
 
 If a milestone exit slips by more than a day, cut the next whole tier the same evening and re-plan (RISK-14). Each cut also removes its code, UI, copy and docs.
 
-| Tier | Item | Saves (agent-days) |
-|-|-|-|
-| A (~2 d) | VoiceOver rotor patch cursor (labels and hints stay) | 0.5 |
-| A | Hold-to-compare in S5 | 0.5 |
-| A | S5 live mode (keep the frozen readout and "Go live" becomes plain live view) | 0.5 |
-| A | S3 level filter (search stays) | 0.25 |
-| A | Full-image outline grids in G0/G1 labelling prompts | 0.25 |
-| B (~2.5 d) | S3 browser, search and "Find in camera" (S4 stays reachable from the inspector and the rail) | 1.0 |
-| B | Held-out detection scoring: show VLM labels with `consistency >= 4` and the owner-checked demo labels only | 0.5 |
-| B | S0 intro (first launch goes straight to S1 with a one-line explainer) | 0.5 |
-| B | SC9b related-versus-unrelated evaluation (SC9 stays) | 0.5 |
-| C (~1.5 d) | Mac target (video, gallery, CLI and screenshots carry the judges who cannot install) | 1.5 |
+| Tier | Item | Saves (agent-days) | Cut by (before the work starts) |
+|-|-|-|-|
+| A (~2 d) | VoiceOver rotor patch cursor (labels and hints stay) | 0.5 | 12/16 |
+| A | Hold-to-compare in S5 | 0.5 | 12/13 |
+| A | S5 live mode (keep the frozen readout; "Go live" becomes plain live view) | 0.5 | 12/13 |
+| A | S3 level filter (search stays) | 0.25 | 12/8 |
+| A | Full-image outline grids in G0/G1 labelling prompts | 0.25 | 12/7 |
+| B (~2.5 d) | S3 browser, search and "Find in camera" (S4 stays reachable from the inspector and the rail) | 1.0 | 12/8 |
+| B | Held-out detection scoring: show VLM labels with `consistency >= 4` and the owner-checked demo labels only | 0.5 | 12/7 |
+| B | S0 intro (first launch goes straight to S1 with a one-line explainer) | 0.5 | 12/14 |
+| B | SC9b related-versus-unrelated evaluation (SC9 stays) | 0.5 | 12/7 |
+| C (~0.5 d) | Mac target: the remaining Mac-only work (unsigned-zip dry run, packaging, Mac checks); the target itself exists from w1 | 0.5 | 12/16 |
+
+After a cut-by date the item is built, and cutting it saves little. Still cuttable in M3 (after 12/12), about 2 agent-days: S5 live mode, S0 intro, the VoiceOver rotor, hold-to-compare, the About diagram (0.25 d), Mac zip packaging (0.25 d).
 
 Untouchable: the live overlay with HUD, the tap inspector, the causal demo with its control (frozen readout at minimum), the Matryoshka zoom, the video.
 
@@ -80,7 +82,7 @@ Untouchable: the live overlay with HUD, the tap inspector, the causal demo with 
 Answered on 2026-11-28 (owner): rules and deadline from the Devpost page (former question 1, ADR-021); no Developer ID, so the Mac build ships as an unsigned zip (former question 3, ADR-022); a public repo is required and a GitHub Release asset for models and catalog is fine (former questions 4 and 5); 6-12 rough demo-scene photos by 12/2 (former question 6, ADR-037).
 
 Still open, each with the default the plan uses until answered:
-1. Approve GPU rentals R1 (after the 12/2 device result) and R2, and R3 only if a fallback fires, up to $15 in total. Default: ask at each rental; nothing starts without a yes.
+1. Approve GPU rentals R1 (after the 12/2 device result; planned for the evening of 12/4) and R2, and R3 only if a fallback fires, up to $15 in total. Default: ask at each rental; nothing starts without a yes.
 2. TestFlight for judges. Default: no (external testing needs Beta App Review and invitations).
-3. Owner time: photos and first device install on 12/2; device checks ~15-40 min on 12/2, 12/4, 12/11, 12/16; M1 unlabelled review ~30 min on 12/5; labelled review ~45 min on 12/10; iPhone reinstall on 12/17; video capture ~2 h on 12/18. Default: as scheduled.
+3. Owner time: photos and first device install on 12/2; device checks ~15-40 min on 12/2, 12/5 (with the Mac webcam check), 12/11, 12/16; M1 unlabelled review ~30 min on 12/5; labelled review ~45 min on 12/10; iPhone reinstall on 12/17; video capture ~2 h on 12/18. Default: as scheduled.
 4. Repository licence: MIT. Default: MIT (legal text, so it waits for the owner's yes before the repo goes public).
