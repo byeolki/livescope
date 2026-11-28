@@ -264,6 +264,117 @@ def run_bundle(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def add_analysis_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--sae", required=True, help="SAE run or set directory")
+    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--limit", type=int, default=None, help="use at most this many images")
+    p.add_argument("--batch-size", type=int, default=32)
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=4)
+    add_image_source_args(p)
+
+
+def _analysis_setup(args: argparse.Namespace):
+    from livescope_ml.backbone import Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.frames import FeatureTable
+
+    sae = load_sae(Path(args.sae))
+    classifier = load_classifier()
+    device = _device(args.device)
+    backbone = Backbone(classifier, sae.config.layer, sae.config.input_size)
+    tail = Tail(classifier, sae.config.layer).to(device).eval()
+    images, _ = example_images(args)
+    return sae, backbone, tail, images[: args.limit] if args.limit else images, FeatureTable.from_stats(Path(args.stats)), device
+
+
+def add_causal_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--out", required=True, help="causal.json path")
+    p.set_defaults(split="causal")
+
+
+def run_causal(args: argparse.Namespace) -> int:
+    import json
+
+    import torch
+
+    from livescope_ml.causal import image_causal_record, summarise
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.frames import analyse
+
+    sae, backbone, tail, images, table, device = _analysis_setup(args)
+    decoder = sae.decoder_raw_space().detach().float().to(device)
+    dense = torch.from_numpy(table.dense).to(device)
+    records = []
+    for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
+        with torch.no_grad():
+            record = image_causal_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, seed=i)
+        records.append({"image_id": frame.image_id, **record})
+    summary = summarise(records, display_names())
+    summary["sae_id"] = Path(args.sae).name
+    Path(args.out).write_text(json.dumps({"summary": summary, "records": records}, indent=1) + "\n")
+    print(json.dumps({k: summary[k] for k in ("images", "control_available_rate", "share_feature_beats_control",
+                                               "margin", "pass")}, indent=1))
+    return 0
+
+
+def add_zoom_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--metrics", help="metrics.json whose EV per level is reported alongside")
+    p.add_argument("--out", required=True, help="zoom.json path")
+    p.set_defaults(limit=200)
+
+
+def run_zoom(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.frames import analyse
+    from livescope_ml.zoom import image_zoom_metrics, summarise
+
+    sae, backbone, _, images, table, device = _analysis_setup(args)
+    per_image = []
+    for frame in analyse(backbone, sae, images, device, args.batch_size, args.workers):
+        m = image_zoom_metrics(frame.z.numpy(), frame.slot_ids, frame.slot_values, table.scale, table.groups_of,
+                               table.eligible)
+        per_image.append({"image_id": frame.image_id, **m})
+    ev = json.loads(Path(args.metrics).read_text())["ev"] if args.metrics else None
+    summary = summarise(per_image, ev)
+    Path(args.out).write_text(json.dumps({"summary": summary, "images": per_image}, indent=1) + "\n")
+    print(json.dumps(summary, indent=1))
+    return 0
+
+
+def add_demo_image_args(p: argparse.ArgumentParser) -> None:
+    add_analysis_args(p)
+    p.add_argument("--level", default="all", choices=("coarse", "mid", "fine", "all"))
+    p.add_argument("--out", required=True, help="output folder for <image>-<level>.png")
+
+
+def run_demo_image(args: argparse.Namespace) -> int:
+    import torch
+
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.demo_image import render
+    from livescope_ml.frames import analyse
+    from livescope_ml.zoom import Level
+
+    sae, backbone, tail, images, table, device = _analysis_setup(args)
+    levels = list(Level) if args.level == "all" else [Level[args.level.upper()]]
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    decoder = sae.decoder_raw_space().detach().float()
+    tail = tail.cpu()
+    dense = torch.from_numpy(table.dense)
+    classes = display_names()
+    for frame in analyse(backbone, sae, images, device, args.batch_size, 0):
+        for level in levels:
+            path = out / f"{frame.image_id}-{level.name.lower()}.png"
+            render(frame, table, level, tail, decoder, classes, dense).save(path)
+            print(path)
+    return 0
+
+
 def add_export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
     p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
@@ -438,6 +549,9 @@ COMMAND_ARGS = {
     "crops": (add_crops_args, run_crops),
     "review": (add_review_args, run_review),
     "bundle": (add_bundle_args, run_bundle),
+    "causal": (add_causal_args, run_causal),
+    "zoom-check": (add_zoom_args, run_zoom),
+    "demo-image": (add_demo_image_args, run_demo_image),
 }
 
 
