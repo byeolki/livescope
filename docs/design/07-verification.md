@@ -45,7 +45,7 @@ Snapshot references live in one folder, `app/Packages/LiveScopeKit/Tests/__Snaps
 
 - `PatchGridTests`: centre square for 1280x720 and 720x1280; tap mapping at corners and centre; mirrored mapping on Mac; points outside the square return nil.
 - `PreprocessorTests`: a synthetic BGRA buffer with a known pattern crops and scales to the expected 224x224 pixels (tolerance 2/255); pool reuse does not allocate per frame; the stub set's fixture frame through `Preprocessor` and the stub encoder gives `residual` rows within cosine 0.99 of the shipped PyTorch rows (channel order, crop and scale).
-- `FeatureFrameTests`: decoding of `indices_g0/1/2` + `values` fixtures with group offsets 0 / 512 / 2048 added, empty (zero-valued) slots ignored, slot layout read from metadata, level filter keeps slot ranges 0-7 / 0-15 / 0-31.
+- `FeatureFrameTests`: decoding of `indices_g0/1/2` + `values` fixtures with group offsets 0 / 512 / 2048 added, empty (zero-valued) slots ignored, slot layout read from metadata, level filter keeps slot ranges 0-25 / 0-40 / 0-47 (contract 2, from metadata).
 - `FeatureColumnTests`: a single column read from a fixture `z` equals the reference values at stride 8192; columns survive while the frame is frozen.
 - `FeatureStabilizerTests`: with an interim catalog every non-dead, non-dense feature is eligible and labelled "Feature #id"; time-based alpha at 30 and 15 fps gives the same e after 1 s; hysteresis enter/exit/dwell timings per slot class; reserved slots at Mid/Fine hold only newest-group features; slot positions stable; dense features excluded; Off equals raw ranking with reservation.
 - `LatencyStatsTests`: p50/p95 on known sequences, ring buffer wrap.

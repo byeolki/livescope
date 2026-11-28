@@ -46,7 +46,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 ### ADR-013 No third-party Swift packages
 - 2026-11-28, tentative. Reason: new dependencies are on the escalate list, and everything needed (camera, Core ML, Metal, Accelerate, snapshot via `ImageRenderer` with the offscreen frame renderer of ADR-031) is in the SDK.
 
-### ADR-014 Per-group top-k slots 8/8/16
+### ADR-014 Per-group top-k slots 8/8/16 (superseded by ADR-046)
 - 2026-11-28, tentative and provisional: R1 measures per-group active counts and overflow mass; if any group's overflow mass exceeds 5%, slots are resized to the measured p95 and the conductor issues contract 2 before w2-app uses the real catalog (accepted by the owner, 2026-11-28 review round). Slots are used for ranking only; exact work reads `z` columns (ADR-024). Reason: the level filter becomes a slot range with no re-ranking, and coarse features cannot be crowded out of the output by fine ones. Spike A: free in the split layout (CPU top-k 1.15 ms either way); on the ANE it would have cost +0.4 to +2.4 ms. Ids are emitted group-local per group (`indices_g0/1/2`) because an int concat in-graph moves the whole model off the ANE.
 
 ### ADR-015 Draw the analysed frame in Metal rather than use a preview layer
@@ -144,3 +144,6 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ### ADR-045 Conductor-run spend watchdog
 - 2026-11-29, accepted (owner). A local watchdog (`/tmp/livescope-watchdog/watchdog.py`, run by the conductor) polls credit and instances every 3 minutes and destroys every instance when credit projected 6 minutes ahead would fall below $1.59 (cap plus $0.30 for billing lag), when an instance runs longer than 7 hours, when the GPU stays below 10% utilisation for 45 minutes after a 40-minute setup grace, or when an instance is stopped (storage still bills). It logs only parsed fields, never the API key. The worker also destroys the instance itself as soon as results are copied back, and the conductor verifies that `vastai show instances` is empty afterwards and records the final credit.
+
+### ADR-046 Contract 2: top-k slots 26/15/7
+- 2026-11-29, tentative (conductor, RISK-18 trigger). R1 measured active features per patch (COCO held-out, p50 / p95) of 19 / 27 (G0), 8 / 15 (G1) and 3 / 7 (G2) at layer 10, similar at layer 11, so 8/8/16 left 35-37% of G0's and 13-15% of G1's activation mass outside the slots (rule: > 5%). Slots become the p95 counts capped at 48 in total: 26 / 15 / 7 (G2 one below its p95 of 8, where overflow mass was 0%). The encoder, tail and catalog formats do not change; only `LiveScopeTopK`, `livescope.slots` and the catalog's `slots` field do. CPU top-k cost grows with k; to be re-measured on the Mac and the device.

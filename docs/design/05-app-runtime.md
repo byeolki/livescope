@@ -104,7 +104,7 @@ Starting values are tuned in w3-app on device against SC7/SC8 (ADR-009). For tha
 
 ## 7. Matryoshka level filter
 
-Level `m` in {512, 2048, 8192}. The contract reserves fixed slot ranges per group (provisionally 8 for G0, 8 for G1, 16 for G2, read from the model's `livescope.slots` metadata), so eligibility filtering keeps slot ranges 0-7 for Coarse, 0-15 for Mid and 0-31 for Fine without re-ranking; display (inspector rows, rail) still sorts the union by `v / scale`. Because the encoder is shared, a G0 feature's activation is identical at every level, which is what makes "zoom" honest rather than three separate models.
+Level `m` in {512, 2048, 8192}. The contract reserves fixed slot ranges per group (26 for G0, 15 for G1, 7 for G2 in contract 2, read from the model's `livescope.slots` metadata), so eligibility filtering keeps slot ranges 0-25 for Coarse, 0-40 for Mid and 0-47 for Fine without re-ranking; display (inspector rows, rail) still sorts the union by `v / scale`. Because the encoder is shared, a G0 feature's activation is identical at every level, which is what makes "zoom" honest rather than three separate models.
 
 ## 8. Causal view runtime
 

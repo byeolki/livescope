@@ -19,7 +19,7 @@
 | T9a Open Images listing, stats, crops, review sheet, interim bundle | done | 741a9c0, cb51395 | `test_openimages`, `test_stats`, `test_crops`, `test_bundle`; interim stub catalog at `artifacts/stub/FeatureCatalog-interim/` |
 | T9b causal, zoom-check, demo-image | done | 2ab8413 | `test_causal`, `test_zoom` |
 | T10 R1 runbook | done | e4a1063 | `test_cli_help` |
-| T11 rental R1 + Mac post-processing | blocked: owner approval of the rental and the 12/2 SC1 device result | - | - |
+| T11 rental R1 + Mac post-processing | done 2026-11-29 in one R1+R2 rental (instance 63039299, destroyed; $2.126; credit $6.159) | 1ed7b3d .. 58e8f49 on `work/ml` | report `docs/plans/livescope-r1.report.md` (on `work/ml`): SC3/SC4/SC12 pass both layers, SC9 fails, SC13 below target |
 
 Suite re-run by the conductor: `cd ml && uv run pytest -q` -> 87 passed, 2 skipped (named top-1, "no labelled owner fixtures yet (ADR-040)").
 

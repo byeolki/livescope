@@ -1,6 +1,6 @@
 # 04 Model contract and catalog bundle
 
-Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). This file is the interface between `ml/` and `app/`. Contract version: **1** (not yet implemented). Any change bumps the version and goes through the conductor ([02-architecture.md](02-architecture.md) section 5). The one change already expected: the per-group slot counts 8/8/16 are provisional until R1 measures per-group active counts (section 2.2); if they change, the conductor publishes contract 2 before w2-app switches to the real catalog (ADR-014).
+Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). This file is the interface between `ml/` and `app/`. Contract version: **2** (2026-11-29). Any change bumps the version and goes through the conductor ([02-architecture.md](02-architecture.md) section 5). Version 2 changes only the per-group top-k slots from the provisional 8/8/16 to **26/15/7** (48 in total), because R1 measured G0 and G1 far above their slots (RISK-18, ADR-046); the encoder, tail and catalog formats are unchanged.
 
 ## 1. Common rules
 
@@ -21,14 +21,14 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 | Key | Example | Meaning |
 |-|-|-|
-| `livescope.contract` | `1` | contract version |
+| `livescope.contract` | `2` | contract version |
 | `livescope.role` | `encoder`, `topk` or `tail` | |
 | `livescope.sae_id` | `9c1b2e7f40aa` | SAE checkpoint id (section 11 of [03-ml-pipeline.md](03-ml-pipeline.md)) |
 | `livescope.backbone` | `dinov2_vits14_reg` | |
 | `livescope.layer` | `10` | read point L (output of the L-th block). The block split follows it: encoder `blocks[0..L-1]`, tail `blocks[L..11]`. Choosing layer 9, 10 or 11 at M1 changes this value and the tail's depth, not the contract version. |
 | `livescope.input_size` | `224` | input side S; the patch grid side is n = S / 14 and the patch count N = n^2 (16 and 256 at 224; 14 and 196 at the ADR-039 fallback input 196). Shapes below are written for 224; the app reads S and derives n and N. |
 | `livescope.groups` | `512,2048,8192` | Matryoshka prefix sizes |
-| `livescope.slots` | `8,8,16` | top-k slots per group; the app reads the slot layout from this key rather than hard-coding it |
+| `livescope.slots` | `26,15,7` | top-k slots per group; the app reads the slot layout from this key rather than hard-coding it |
 | `livescope.git` | short commit of `ml/` used to export | |
 
 The app refuses to run (S1 `modelError`, with the reason text) if any model's contract differs from the one the app was built for, if the three `sae_id` values differ, or if the catalog's `saeId` differs from the encoder's.
@@ -64,16 +64,16 @@ Outputs:
 
 Input `z` float16 [1, 256, 8192] (the encoder's output, passed as the same `MLMultiArray`; zero-copy via `MLPredictionOptions.outputBackings` [verify in w1-app]).
 
-Graph: three slices (0-511, 512-2047, 2048-8191), `topk` per slice with k = 8, 8, 16 (provisional), values concatenated (float concat is fine).
+Graph: three slices (0-511, 512-2047, 2048-8191), `topk` per slice with k = 26, 15, 7, values concatenated (float concat is fine).
 
 Outputs:
 
 | Name | Dtype | Shape | Content |
 |-|-|-|-|
-| `indices_g0` | int32 | [1, 256, 8] | group-local ids in G0; global id = local + 0 |
-| `indices_g1` | int32 | [1, 256, 8] | group-local ids in G1; global id = local + 512 |
-| `indices_g2` | int32 | [1, 256, 16] | group-local ids in G2; global id = local + 2048 |
-| `values` | float16 | [1, 256, 32] | `z` for those ids; slots 0-7 = G0, 8-15 = G1, 16-31 = G2, each range sorted descending; 0 means the slot is empty and its index must be ignored |
+| `indices_g0` | int32 | [1, 256, 26] | group-local ids in G0; global id = local + 0 |
+| `indices_g1` | int32 | [1, 256, 15] | group-local ids in G1; global id = local + 512 |
+| `indices_g2` | int32 | [1, 256, 7] | group-local ids in G2; global id = local + 2048 |
+| `values` | float16 | [1, 256, 48] | `z` for those ids; slots 0-25 = G0, 26-40 = G1, 41-47 = G2, each range sorted descending; 0 means the slot is empty and its index must be ignored |
 
 The app builds `FeatureFrame` by adding the group offsets and interleaving the three index tensors into the 32-slot layout (256 x 32 integer adds per frame). With a random SAE about 18 of 32 slots per patch were non-zero in spike A; that says nothing about a trained Matryoshka SAE, where G0 (which must reconstruct alone) is the group most likely to exceed its slots.
 
@@ -123,11 +123,11 @@ Folder `FeatureCatalog/` copied into the app bundle as a folder reference by `ap
 
 ```json
 {
-  "contract": 1,
+  "contract": 2,
   "saeId": "9c1b2e7f40aa",
   "dSae": 8192,
   "groups": [512, 2048, 8192],
-  "slots": [8, 8, 16],
+  "slots": [26, 15, 7],
   "layer": 10,
   "interim": false,
   "thumbTiers": {"shown": 4, "other": 2},

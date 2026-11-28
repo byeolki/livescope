@@ -20,7 +20,7 @@ Hackathon: Arbiter Hacks V1, General track, deadline 2026-12-21 14:00 KST; crite
 | [08-demo-and-writeup.md](08-demo-and-writeup.md) | rules, video shot list and production plan, writeup outline, README and gallery |
 | [09-schedule.md](09-schedule.md) | milestones, day plan, GPU rentals, cut tiers, open questions for the owner |
 | [10-risks.md](10-risks.md) | risks, mitigations, measured fallback triggers |
-| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-045) |
+| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-046) |
 | [12-licensing.md](12-licensing.md) | licences and attribution |
 
 Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml-export.md), [spike-sae-throughput.md](../research/spike-sae-throughput.md), [spike-labeling.md](../research/spike-labeling.md). Reviews: `docs/reviews/2026-11-28-design-fable-5-2.json`, `docs/reviews/2026-11-28-verify-opus-5.json`, `docs/reviews/2026-11-28-round2-fable-5-2.json`. Week-1 plans are `ready-for-implementation`; later plans stay drafts until their milestone. Plans: `docs/plans/livescope-w{1,2,3}-{ml,app}.md`, `livescope-w2-video.md`, `livescope-w4-ship.md`.
@@ -61,3 +61,4 @@ Full list with IDs SC1-SC13 in [01-product.md](01-product.md) section 4, test ma
 | 1.2.1-draft | 2026-11-28 | w1 implementation feedback: `Preprocessor` uses vImage high-quality (Lanczos5) resampling (05 section 2); Mac shows every camera mirrored in w1 (AVFoundation reports no position on macOS); the w1 app shows a temporary start panel until S0 lands in w2. |
 | 1.2.2-draft | 2026-11-29 | owner approved visual direction A "Instrument" (ADR-043); B kept only in the `work/app` history. |
 | 1.2.3-draft | 2026-11-29 | owner approved GPU work with a $7 cap: one combined R1+R2 rental started before the 12/2 device check (ADR-044); conductor-run spend watchdog (ADR-045); week-1 branches merged. |
+| 1.3-draft | 2026-11-29 | R1+R2 done in one rental ($2.13 of the $7 cap): SC3, SC4 and SC12 pass at layers 10 and 11; SC9 fails (RISK-7, owner decision pending); SC13 0.77 / 0.82 below its 0.85 target; RISK-18 fired, so contract 2 with top-k slots 26/15/7 (ADR-046). |
