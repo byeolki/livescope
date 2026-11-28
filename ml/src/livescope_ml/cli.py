@@ -27,22 +27,70 @@ def _todo(name: str):
     return run
 
 
+OWNER_PHOTOS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "owner-photos"
+
+
+def owner_photo_paths() -> list[Path]:
+    return sorted(p for p in OWNER_PHOTOS.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
+
+
 def run_export(args: argparse.Namespace) -> int:
     import json
+    import shutil
 
     from livescope_ml.backbone import load_classifier
     from livescope_ml.paths import git_short_commit, shared_artifacts_dir
 
-    if not args.stub:
-        print("livescope export: only --stub is available until a trained SAE exists (pass --stub)", file=sys.stderr)
+    modes = sum(bool(m) for m in (args.stub, args.sae, args.parity))
+    if modes != 1:
+        print("livescope export: pass exactly one of --stub, --sae RUN_DIR, --parity SET_DIR", file=sys.stderr)
         return 2
-    from livescope_ml.export.stub import export_stub
+    classifier = load_classifier()
+    if args.parity:
+        from livescope_ml.export.parity import parity_passes, run_parity
 
-    default_name = "stub" if args.input_size == 224 else f"stub-{args.input_size}"
-    out = Path(args.out) if args.out else shared_artifacts_dir() / default_name
-    summary = export_stub(load_classifier(), out, args.input_size, args.layer, git_short_commit())
-    print(json.dumps({"out": str(out), **summary}, indent=1))
+        summary = run_parity(Path(args.parity), classifier, owner_photo_paths())
+        (Path(args.parity) / "parity.json").write_text(json.dumps(summary, indent=1) + "\n")
+        failures = parity_passes(summary)
+        print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, indent=1))
+        for failure in failures:
+            print(f"parity FAIL: {failure}", file=sys.stderr)
+        return 1 if failures else 0
+    if args.stub:
+        from livescope_ml.export.stub import export_stub
+
+        default_name = "stub" if args.input_size == 224 else f"stub-{args.input_size}"
+        out = Path(args.out) if args.out else shared_artifacts_dir() / default_name
+        summary = export_stub(classifier, out, args.input_size, args.layer, git_short_commit())
+        print(json.dumps({"out": str(out), **summary}, indent=1))
+        return 0
+
+    from livescope_ml.checkpoint import CONFIG, WEIGHTS, load_sae, sae_id
+    from livescope_ml.export.coreml import ExportInfo, export_models
+
+    run = Path(args.sae)
+    sae = load_sae(run)
+    sid = sae_id(run / WEIGHTS)
+    out = Path(args.out) if args.out else shared_artifacts_dir() / sid
+    out.mkdir(parents=True, exist_ok=True)
+    for name in (WEIGHTS, CONFIG, "metrics.json", "causal.json", "zoom.json"):
+        if (run / name).exists() and (run / name).resolve() != (out / name).resolve():
+            shutil.copy2(run / name, out / name)
+    c = sae.config
+    info = ExportInfo(sae_id=sid, layer=c.layer, input_size=c.input_size, groups=c.groups, slots=c.slots,
+                      git=git_short_commit())
+    paths = export_models(classifier, sae, info, out)
+    print(json.dumps({"out": str(out), "saeId": sid, "models": [p.name for p in paths]}, indent=1))
     return 0
+
+
+def add_export_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
+    p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
+    p.add_argument("--parity", help="run parity + Mac latency on an exported set directory (writes parity.json)")
+    p.add_argument("--input-size", type=int, default=224, choices=(224, 196), help="stub input side S (default 224)")
+    p.add_argument("--layer", type=int, default=10, help="stub read layer L (default 10)")
+    p.add_argument("--out", help="output directory (default: $ARTIFACTS/stub, stub-196 or <sae-id>)")
 
 
 def _device(name: str):
@@ -171,13 +219,6 @@ def run_eval(args: argparse.Namespace) -> int:
     out.write_text(json.dumps(summary, indent=1) + "\n")
     print(json.dumps({k: summary[k] for k in ("ev", "l0", "dead", "dense_fraction")}, indent=1))
     return 0
-
-
-def add_export_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
-    p.add_argument("--input-size", type=int, default=224, choices=(224, 196), help="input side S (default 224)")
-    p.add_argument("--layer", type=int, default=10, help="read layer L (default 10)")
-    p.add_argument("--out", help="output directory (default: $ARTIFACTS/stub or $ARTIFACTS/stub-196)")
 
 
 def build_parser() -> argparse.ArgumentParser:

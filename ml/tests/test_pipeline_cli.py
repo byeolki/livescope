@@ -31,3 +31,21 @@ def test_extract_train_eval(coco_root, tmp_path, classifier):
     assert len(metrics["ev"]) == 3 and metrics["tokens"] == 2 * 256
     assert {"dead", "dead_group", "dense_fraction", "groups", "sc13"} <= set(metrics)
     assert metrics["sc13"]["images"] == 2
+
+
+def test_export_trained_run(coco_root, tmp_path, classifier):
+    import coremltools as ct
+
+    from livescope_ml.checkpoint import sae_id
+
+    run = tmp_path / "run"
+    common = ["--coco", str(coco_root), "--device", "cpu", "--workers", "0", "--held-out-count", "2"]
+    assert main(["train", *common, "--out", str(run), "--tokens", "1024", "--batch-size", "256",
+                 "--buffer-tokens", "512", "--norm-tokens", "512"]) == 0
+    out = tmp_path / "set"
+    assert main(["export", "--sae", str(run), "--out", str(out)]) == 0
+    sid = sae_id(run / "sae.safetensors")
+    for name in ("LiveScopeEncoder", "LiveScopeTopK", "LiveScopeTail"):
+        meta = ct.models.MLModel(str(out / f"{name}.mlpackage"), skip_model_load=True).user_defined_metadata
+        assert meta["livescope.sae_id"] == sid
+    assert (out / "sae.safetensors").exists()

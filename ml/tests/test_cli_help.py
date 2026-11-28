@@ -24,5 +24,5 @@ def test_export_flags(capsys):
     with pytest.raises(SystemExit):
         build_parser().parse_args(["export", "--help"])
     out = capsys.readouterr().out
-    for flag in ("--stub", "--input-size", "--layer", "--out"):
+    for flag in ("--stub", "--sae", "--parity", "--input-size", "--layer", "--out"):
         assert flag in out
