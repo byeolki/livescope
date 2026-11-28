@@ -9,14 +9,17 @@ public struct FeatureColumn: Equatable, Sendable {
         self.values = values
     }
 
-    /// Copies column `feature` out of a row-major `[patchCount, featureCount]` fp16 buffer.
-    /// - Precondition: `feature < featureCount` and the buffer holds at least `patchCount * featureCount` values.
-    public init(feature: Int, readingFrom z: UnsafeBufferPointer<Float16>, patchCount: Int, featureCount: Int) {
+    /// Copies column `feature` out of a `[patchCount, featureCount]` fp16 buffer.
+    /// - Parameter patchStride: elements between consecutive patches; `featureCount` when densely packed,
+    ///   larger when Core ML pads rows.
+    /// - Precondition: `feature < featureCount` and the buffer covers the last patch's row.
+    public init(feature: Int, readingFrom z: UnsafeBufferPointer<Float16>, patchCount: Int, featureCount: Int, patchStride: Int? = nil) {
+        let stride = patchStride ?? featureCount
         precondition(feature >= 0 && feature < featureCount, "feature \(feature) outside 0..<\(featureCount)")
-        precondition(z.count >= patchCount * featureCount, "z holds \(z.count) values, needs \(patchCount * featureCount)")
+        precondition(z.count >= (patchCount - 1) * stride + featureCount, "z holds \(z.count) values, too few for \(patchCount) patches")
         var column = [Float](repeating: 0, count: patchCount)
         for patch in 0..<patchCount {
-            column[patch] = Float(z[patch * featureCount + feature])
+            column[patch] = Float(z[patch * stride + feature])
         }
         self.init(feature: feature, values: column)
     }

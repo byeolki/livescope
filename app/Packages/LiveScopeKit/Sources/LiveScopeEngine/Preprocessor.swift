@@ -64,7 +64,10 @@ public final class Preprocessor {
         var destination = vImage_Buffer(
             data: CVPixelBufferGetBaseAddress(output), height: vImagePixelCount(outputSide), width: vImagePixelCount(outputSide),
             rowBytes: CVPixelBufferGetBytesPerRow(output))
-        let error = vImageScale_ARGB8888(&sourceView, &destination, nil, vImage_Flags(kvImageNoFlags))
+        // High-quality (Lanczos5) resampling: with the default kernel one fixture patch reached only cosine 0.984
+        // against the PIL-Lanczos reference rows, because attention spreads edge differences to other tokens;
+        // the high-quality kernel costs +0.008 ms on the M4 Pro (w1-app report).
+        let error = vImageScale_ARGB8888(&sourceView, &destination, nil, vImage_Flags(kvImageHighQualityResampling))
         guard error == kvImageNoError else { throw .vImage(error) }
         return output
     }

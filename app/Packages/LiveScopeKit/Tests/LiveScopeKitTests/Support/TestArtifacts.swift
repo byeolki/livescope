@@ -9,12 +9,11 @@ import Testing
 enum TestArtifacts {
     static let skipReason: Comment = "run scripts/fetch-artifacts.sh --stub first"
 
+    /// `app/`, five levels above `Tests/LiveScopeKitTests/Support/`.
     static let appDirectory = URL(filePath: #filePath)
-        .deletingLastPathComponent() // Support
-        .deletingLastPathComponent() // LiveScopeKitTests
-        .deletingLastPathComponent() // Tests
-        .deletingLastPathComponent() // LiveScopeKit
-        .deletingLastPathComponent() // Packages
+        .deletingLastPathComponent()
+        .appending(path: "../../../../..")
+        .standardizedFileURL
 
     static let root: URL = {
         if let override = ProcessInfo.processInfo.environment["LIVESCOPE_ARTIFACTS"] { return URL(filePath: override) }
