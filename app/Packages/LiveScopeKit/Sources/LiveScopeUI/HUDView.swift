@@ -10,7 +10,7 @@ struct HUDView: View {
     var body: some View {
         Text(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Palette.overCameraSecondaryText)
             .accessibilityLabel(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
     }
 

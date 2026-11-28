@@ -32,6 +32,10 @@ targets:
         type: folder
         optional: true
         buildPhase: resources
+      - path: Fixtures/frame.jpg
+        buildPhase: resources
+      - path: Fixtures/frame-analysis.json
+        buildPhase: resources
     dependencies:
       - package: LiveScopeKit
         product: LiveScopeKit
@@ -69,6 +73,10 @@ targets:
       - path: Artifacts/FeatureCatalog
         type: folder
         optional: true
+        buildPhase: resources
+      - path: Fixtures/frame.jpg
+        buildPhase: resources
+      - path: Fixtures/frame-analysis.json
         buildPhase: resources
     dependencies:
       - package: LiveScopeKit

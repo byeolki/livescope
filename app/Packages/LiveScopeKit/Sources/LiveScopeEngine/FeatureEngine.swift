@@ -53,19 +53,26 @@ public actor FeatureEngine<Analyser: FrameAnalysing> {
         (errors, errorContinuation) = AsyncStream.makeStream(of: (any Error).self, bufferingPolicy: .bufferingNewest(4))
     }
 
-    /// Consumes `frames` until the stream ends or the task is cancelled. Frames arriving while an analysis runs
-    /// are dropped by the stream's newest-only buffer, so at most one frame waits.
+    /// Consumes `frames` until the stream ends or the task is cancelled, publishing on `outputs`. Frames arriving
+    /// while an analysis runs are dropped by the stream's newest-only buffer, so at most one frame waits.
     public func run(frames: AsyncStream<CapturedFrame>) async {
         for await frame in frames {
             if Task.isCancelled { break }
-            guard !isFrozen, gate.admit() else { continue }
-            do {
-                let (analysis, modelMilliseconds) = try await analyser.analyse(frame)
-                record(modelMilliseconds: modelMilliseconds)
-                outputContinuation.yield(Output(frame: frame, analysis: analysis, statistics: statistics))
-            } catch {
-                errorContinuation.yield(error)
-            }
+            if let output = await process(frame) { outputContinuation.yield(output) }
+        }
+    }
+
+    /// Analyses `frame` unless the engine is frozen or the thermal gate skips it; errors go to `errors`.
+    /// Callers that drive their own frame loop await this, which keeps one inference in flight.
+    public func process(_ frame: CapturedFrame) async -> Output? {
+        guard !isFrozen, gate.admit() else { return nil }
+        do {
+            let (analysis, modelMilliseconds) = try await analyser.analyse(frame)
+            record(modelMilliseconds: modelMilliseconds)
+            return Output(frame: frame, analysis: analysis, statistics: statistics)
+        } catch {
+            errorContinuation.yield(error)
+            return nil
         }
     }
 

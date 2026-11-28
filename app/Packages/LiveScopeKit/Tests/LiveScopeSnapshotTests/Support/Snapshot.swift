@@ -26,7 +26,7 @@ nonisolated enum Snapshot {
     static var isWritingShots: Bool { ProcessInfo.processInfo.environment["LIVESCOPE_WRITE_SHOTS"] == "1" }
 
     @MainActor
-    static func render(_ view: some View, size: CGSize, scheme: ColorScheme) throws -> CGImage {
+    static func render(_ view: some View, size: CGSize, scheme: ColorScheme, scale: CGFloat = Snapshot.scale) throws -> CGImage {
         let renderer = ImageRenderer(content: view
             .frame(width: size.width, height: size.height)
             .environment(\.colorScheme, scheme))
