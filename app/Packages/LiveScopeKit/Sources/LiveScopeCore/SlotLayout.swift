@@ -17,9 +17,6 @@ public struct SlotLayout: Equatable, Sendable {
         self.slotsPerGroup = slotsPerGroup
     }
 
-    /// The contract-1 layout: 512 / 2,048 / 8,192 with 8 / 8 / 16 slots.
-    public static let contractV1 = SlotLayout(groupSizes: [512, 2048, 8192], slotsPerGroup: [8, 8, 16])!
-
     public var featureCount: Int { groupSizes[groupSizes.count - 1] }
     public var slotsPerPatch: Int { slotsPerGroup.reduce(0, +) }
     public var groupCount: Int { groupSizes.count }

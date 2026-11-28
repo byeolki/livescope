@@ -14,9 +14,9 @@ struct CatalogRulesTests {
 
     @Test func `labelled catalog shows only shown labels unless Show unlabelled is on`() {
         let catalog = TestCatalog.make(layout: layout, interim: false, overrides: [5: .init(labelShown: true, label: "dog fur"), 6: .init(labelShown: true, dense: true)])
-        #expect((0..<16).filter { catalog.isEligible($0, showUnlabelled: false) } == [5])
+        #expect((0..<layout.featureCount).filter { catalog.isEligible($0, showUnlabelled: false) } == [5])
         #expect(!catalog.isEligible(6, showUnlabelled: true))
-        #expect((0..<16).filter { catalog.isEligible($0, showUnlabelled: true) }.count == 15)
+        #expect((0..<layout.featureCount).filter { catalog.isEligible($0, showUnlabelled: true) }.count == layout.featureCount - 1)
         #expect(catalog.features[5].displayName(isInterim: false) == "dog fur")
     }
 
@@ -28,9 +28,9 @@ struct CatalogRulesTests {
     }
 
     @Test func `catalog for another layer is refused`() {
-        let catalog = TestCatalog.make(layout: .contractV1, interim: true, saeID: "s")
+        let catalog = TestCatalog.make(layout: .contract2, interim: true, saeID: "s")
         let metadata = { (role: ModelRole) in
-            ModelMetadata(contract: 1, role: role, saeID: "s", backbone: "dinov2_vits14_reg", layer: 11, inputSize: 224, layout: .contractV1)
+            ModelMetadata(contract: expectedContractVersion, role: role, saeID: "s", backbone: "dinov2_vits14_reg", layer: 11, inputSize: 224, layout: .contract2)
         }
         #expect(throws: ContractError.catalogShape("is for layer 10, the models read layer 11")) {
             try ContractCheck.validate(encoder: metadata(.encoder), topk: metadata(.topk), tail: nil, catalog: catalog)
@@ -39,7 +39,7 @@ struct CatalogRulesTests {
 }
 
 /// The stub's interim catalog as installed by `scripts/fetch-artifacts.sh --stub-interim`.
-@Suite(.enabled(if: InterimArtifacts.isInstalled, "run scripts/fetch-artifacts.sh --stub-interim first"))
+@Suite(.enabled(if: InterimArtifacts.isInstalled, "install a contract-2 interim catalog (scripts/fetch-artifacts.sh --stub-interim)"))
 struct InterimCatalogBundleTests {
     @Test func `stub interim bundle loads and follows every bundle rule`() throws {
         let bundle = try CatalogBundle.load(from: InterimArtifacts.directory)
@@ -57,6 +57,6 @@ enum InterimArtifacts {
     static var isInstalled: Bool {
         guard let data = try? Data(contentsOf: directory.appending(path: "catalog.json")),
               let catalog = try? FeatureCatalog.decode(from: data) else { return false }
-        return catalog.interim
+        return catalog.interim && catalog.contract == expectedContractVersion
     }
 }

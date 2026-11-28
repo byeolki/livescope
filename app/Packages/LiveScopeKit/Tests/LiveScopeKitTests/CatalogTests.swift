@@ -3,7 +3,7 @@ import LiveScopeCore
 import Testing
 
 struct CatalogTests {
-    static let catalogDirectory = TestArtifacts.fixturesDirectory.appending(path: "FeatureCatalog")
+    static let catalogDirectory = TestArtifacts.fixturesDirectory.appending(path: "StubCatalog")
     static let ownerFixtures = TestArtifacts.appDirectory.appending(path: "../ml/tests/fixtures/owner-photos/expected.tsv").standardizedFileURL
 
     let catalog: FeatureCatalog
@@ -12,12 +12,12 @@ struct CatalogTests {
         catalog = try FeatureCatalog.decode(from: Data(contentsOf: Self.catalogDirectory.appending(path: "catalog.json")))
     }
 
-    @Test func `fixture catalog decodes with contract 1 geometry`() {
-        #expect(catalog.contract == 1)
-        #expect(catalog.features.count == catalog.dSae)
-        #expect(catalog.groups == [512, 2048, 8192] && catalog.slots == [8, 8, 16])
+    /// The committed fixture is the contract-1 stub; its geometry is read from its own fields, like any catalog.
+    @Test func `fixture catalog decodes with a consistent geometry`() throws {
+        let layout = try #require(SlotLayout(groupSizes: catalog.groups, slotsPerGroup: catalog.slots))
+        #expect(catalog.features.count == catalog.dSae && catalog.dSae == layout.featureCount)
         #expect(catalog.interim == false)
-        #expect(catalog.features.allSatisfy { $0.group == SlotLayout.contractV1.group(ofFeature: $0.id) })
+        #expect(catalog.features.allSatisfy { $0.group == layout.group(ofFeature: $0.id) })
     }
 
     @Test func `fixture bundle passes every tier, offset, JPEG and credit rule`() throws {

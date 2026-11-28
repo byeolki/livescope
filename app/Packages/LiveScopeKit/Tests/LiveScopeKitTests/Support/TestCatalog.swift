@@ -24,7 +24,7 @@ enum TestCatalog {
             ]
         }
         let json: [String: Any] = [
-            "contract": 1, "saeId": saeID, "dSae": layout.featureCount, "groups": layout.groupSizes, "slots": layout.slotsPerGroup,
+            "contract": expectedContractVersion, "saeId": saeID, "dSae": layout.featureCount, "groups": layout.groupSizes, "slots": layout.slotsPerGroup,
             "layer": 10, "interim": interim, "thumbTiers": ["shown": 4, "other": 2], "features": features,
         ]
         let data = try! JSONSerialization.data(withJSONObject: json)
@@ -41,4 +41,9 @@ extension FeatureCatalog {
         json["features"] = features
         self = try! FeatureCatalog.decode(from: JSONSerialization.data(withJSONObject: json))
     }
+}
+
+extension SlotLayout {
+    /// Contract 2's layout (ADR-046), for tests that check the real geometry; production reads it from metadata.
+    static let contract2 = SlotLayout(groupSizes: [512, 2048, 8192], slotsPerGroup: [26, 15, 7])!
 }

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Version of the model contract (docs/design/04-model-contract.md) this build expects.
-public let expectedContractVersion = 1
+public let expectedContractVersion = 2
 
 /// The role a model plays in the contract.
 public enum ModelRole: String, Sendable, CaseIterable {

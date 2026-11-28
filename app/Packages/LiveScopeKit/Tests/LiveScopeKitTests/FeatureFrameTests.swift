@@ -1,82 +1,95 @@
 import LiveScopeCore
 import Testing
 
+/// Slot decoding on contract 2's layout (26 / 15 / 7); every count is derived from the layout.
 struct FeatureFrameTests {
-    let layout = SlotLayout.contractV1
+    let layout = SlotLayout.contract2
 
-    /// Two patches; group-local ids encode (patch, slot) so the merge is checkable.
+    /// Two patches; group-local ids encode (patch, slot) so the merge is checkable. Values descend per patch
+    /// across all slots, and patch 1's slot 3 is empty.
     func makeFrame() throws -> FeatureFrame {
         let patches = 2
-        let g0 = (0..<patches * 8).map { Int32($0) }
-        let g1 = (0..<patches * 8).map { Int32(100 + $0) }
-        let g2 = (0..<patches * 16).map { Int32(1000 + $0) }
-        var values = [Float](repeating: 0, count: patches * 32)
+        let groupIndices = (0..<layout.groupCount).map { group in
+            (0..<patches * layout.slotsPerGroup[group]).map { Int32(group * 100 + $0) }
+        }
+        let width = layout.slotsPerPatch
+        var values = [Float](repeating: 0, count: patches * width)
         for patch in 0..<patches {
-            for slot in 0..<32 {
-                values[patch * 32 + slot] = Float(32 - slot)
+            for slot in 0..<width {
+                values[patch * width + slot] = Float(width - slot)
             }
         }
-        values[1 * 32 + 3] = 0
-        return try FeatureFrame(groupIndices: [g0, g1, g2], values: values, layout: layout, patchCount: patches)
+        values[1 * width + 3] = 0
+        return try FeatureFrame(groupIndices: groupIndices, values: values, layout: layout, patchCount: patches)
     }
 
-    @Test func `group offsets 0, 512 and 2048 are added`() throws {
+    @Test func `group offsets 0, 512 and 2048 are added in each group's slot range`() throws {
         let frame = try makeFrame()
-        #expect(frame.indices[0] == 0)
-        #expect(frame.indices[8] == 100 + 512)
-        #expect(frame.indices[16] == 1000 + 2048)
-        #expect(frame.indices[32 + 0] == 8)
-        #expect(frame.indices[32 + 8] == 108 + 512)
-        #expect(frame.indices[32 + 31] == 1000 + 31 + 2048)
+        let width = layout.slotsPerPatch
+        for group in 0..<layout.groupCount {
+            let range = layout.slotRange(ofGroup: group)
+            let offset = Int32(layout.groupOffsets[group])
+            #expect(frame.indices[range.lowerBound] == Int32(group * 100) + offset)
+            // Patch 1 continues where patch 0's group-local ids stopped.
+            #expect(frame.indices[width + range.lowerBound] == Int32(group * 100 + layout.slotsPerGroup[group]) + offset)
+            #expect(frame.indices[width + range.upperBound - 1] == Int32(group * 100 + 2 * layout.slotsPerGroup[group] - 1) + offset)
+        }
+        #expect(layout.groupOffsets == [0, 512, 2048])
     }
 
     @Test func `empty slots are ignored`() throws {
         let frame = try makeFrame()
         let active = frame.activations(atPatch: 1, level: .fine)
-        #expect(active.count == 31)
-        #expect(!active.contains { $0.feature == 11 })
+        #expect(active.count == layout.slotsPerPatch - 1)
+        #expect(!active.contains { $0.feature == Int(frame.indices[layout.slotsPerPatch + 3]) })
     }
 
-    @Test(arguments: [(MatryoshkaLevel.coarse, 8), (.mid, 16), (.fine, 32)])
-    func `level filter keeps slot prefixes`(level: MatryoshkaLevel, count: Int) throws {
+    @Test func `level filter keeps slot prefixes 0..<26, 0..<41 and 0..<48`() throws {
         let frame = try makeFrame()
-        #expect(frame.activations(atPatch: 0, level: level).count == count)
-        #expect(LevelFilter(layout: layout).slotRange(at: level) == 0..<count)
+        let filter = LevelFilter(layout: layout)
+        for (level, upper) in [(MatryoshkaLevel.coarse, 26), (.mid, 41), (.fine, 48)] {
+            #expect(filter.slotRange(at: level) == 0..<upper)
+            #expect(frame.activations(atPatch: 0, level: level).count == upper)
+        }
     }
 
     @Test func `activations carry their group`() throws {
         let frame = try makeFrame()
         let groups = frame.activations(atPatch: 0, level: .fine).map(\.group)
-        #expect(groups == Array(repeating: 0, count: 8) + Array(repeating: 1, count: 8) + Array(repeating: 2, count: 16))
+        let expected = (0..<layout.groupCount).flatMap { Array(repeating: $0, count: layout.slotsPerGroup[$0]) }
+        #expect(groups == expected)
     }
 
     @Test func `slot layout is read from metadata`() throws {
         let metadata = try ModelMetadata(userDefined: [
-            "livescope.contract": "1", "livescope.role": "topk", "livescope.sae_id": "abc",
+            "livescope.contract": "2", "livescope.role": "topk", "livescope.sae_id": "abc",
             "livescope.backbone": "dinov2_vits14_reg", "livescope.layer": "10", "livescope.input_size": "196",
-            "livescope.groups": "512,2048,8192", "livescope.slots": "4, 12, 16",
+            "livescope.groups": "512,2048,8192", "livescope.slots": "26, 15, 7",
         ])
-        #expect(metadata.layout.slotRange(ofGroup: 1) == 4..<16)
+        #expect(metadata.layout == layout)
+        #expect(metadata.layout.slotRange(ofGroup: 1) == 26..<41)
         let frame = try FeatureFrame(
-            groupIndices: [[Int32](repeating: 1, count: 4), [Int32](repeating: 2, count: 12), [Int32](repeating: 3, count: 16)],
-            values: [Float](repeating: 1, count: 32), layout: metadata.layout, patchCount: 1)
-        #expect(frame.indices[3] == 1 && frame.indices[4] == 514 && frame.indices[16] == 2051)
-        #expect(frame.activations(atPatch: 0, level: .coarse).count == 4)
+            groupIndices: (0..<3).map { [Int32](repeating: Int32($0 + 1), count: metadata.layout.slotsPerGroup[$0]) },
+            values: [Float](repeating: 1, count: metadata.layout.slotsPerPatch), layout: metadata.layout, patchCount: 1)
+        #expect(frame.indices[25] == 1 && frame.indices[26] == 514 && frame.indices[41] == 2051)
+        #expect(frame.activations(atPatch: 0, level: .coarse).count == 26)
     }
 
     @Test func `mismatched shapes throw`() {
-        #expect(throws: FeatureFrame.DecodingError.shapeMismatch(name: "values", expected: 32, actual: 31)) {
-            try FeatureFrame(groupIndices: [[Int32](repeating: 0, count: 8), [Int32](repeating: 0, count: 8), [Int32](repeating: 0, count: 16)],
-                             values: [Float](repeating: 0, count: 31), layout: layout, patchCount: 1)
+        let width = layout.slotsPerPatch
+        #expect(throws: FeatureFrame.DecodingError.shapeMismatch(name: "values", expected: width, actual: width - 1)) {
+            try FeatureFrame(
+                groupIndices: layout.slotsPerGroup.map { [Int32](repeating: 0, count: $0) },
+                values: [Float](repeating: 0, count: width - 1), layout: layout, patchCount: 1)
         }
     }
 
     @Test func `metadata without a key names it`() {
         #expect(throws: ModelMetadataError.missingKey("livescope.sae_id")) {
             try ModelMetadata(userDefined: [
-                "livescope.contract": "1", "livescope.role": "encoder", "livescope.backbone": "dinov2_vits14_reg",
+                "livescope.contract": "2", "livescope.role": "encoder", "livescope.backbone": "dinov2_vits14_reg",
                 "livescope.layer": "10", "livescope.input_size": "224", "livescope.groups": "512,2048,8192",
-                "livescope.slots": "8,8,16",
+                "livescope.slots": "26,15,7",
             ])
         }
     }

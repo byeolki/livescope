@@ -17,7 +17,7 @@ struct LiveScreenSnapshotTests {
         try #require(FixtureContent.load(
             analysisURL: Snapshot.fixturesDirectory.appending(path: "frame-analysis.json"),
             photoURL: Snapshot.fixturesDirectory.appending(path: "frame.jpg"),
-            catalogDirectory: Snapshot.fixturesDirectory.appending(path: "FeatureCatalog")))
+            catalogDirectory: Snapshot.fixturesDirectory.appending(path: "StubCatalog")))
     }
 
     static func screen(_ state: ScreenState, scene: FixtureScene, scale: CGFloat) throws -> some View {

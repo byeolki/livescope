@@ -243,9 +243,9 @@ struct FeatureStabilizerTests {
         #expect(stabilizer.recentRailChanges == 0)
     }
 
-    @Test func `layout comes from metadata, including contract 1`() {
-        let catalog = TestCatalog.make(layout: .contractV1, interim: true)
-        let stabilizer = FeatureStabilizer(catalog: catalog, layout: .contractV1, showUnlabelled: false, level: .mid)
+    @Test func `layout comes from metadata, including contract 2`() {
+        let catalog = TestCatalog.make(layout: .contract2, interim: true)
+        let stabilizer = FeatureStabilizer(catalog: catalog, layout: .contract2, showUnlabelled: false, level: .mid)
         #expect(stabilizer.slotClasses.prefix(3).allSatisfy { $0 == .reserved(group: 1) })
     }
 }

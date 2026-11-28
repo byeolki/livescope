@@ -235,7 +235,7 @@ public final class LiveViewModel {
     private func showFixture(_ state: ScreenState) {
         let fixture = FixtureContent.load(
             analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
-            catalogDirectory: configuration.modelURLs.catalogDirectory)
+            catalogDirectory: configuration.fixtureCatalogDirectory)
         content = FixtureContent.content(
             for: state, samplePhotos: content.samplePhotos, rail: fixture?.rail ?? content.rail, showsHUD: configuration.showsHUD)
         guard let fixture, state != .liveCameraDenied, state != .liveCameraUnavailable, state != .liveModelError else { return }

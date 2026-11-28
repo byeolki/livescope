@@ -36,6 +36,9 @@ targets:
         buildPhase: resources
       - path: Fixtures/frame-analysis.json
         buildPhase: resources
+      - path: Fixtures/StubCatalog
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: LiveScopeKit
         product: LiveScopeKit
@@ -77,6 +80,9 @@ targets:
       - path: Fixtures/frame.jpg
         buildPhase: resources
       - path: Fixtures/frame-analysis.json
+        buildPhase: resources
+      - path: Fixtures/StubCatalog
+        type: folder
         buildPhase: resources
     dependencies:
       - package: LiveScopeKit
