@@ -14,7 +14,7 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 ## 2. Preprocessing
 
 1. Take the centred square of side `min(width, height)` from the BGRA buffer (no copy; a vImage buffer view with an offset).
-2. Scale to 224x224 with `vImageScale_ARGB8888` (high-quality resampling flag off; measured cost is part of the w1-app report) into a `CVPixelBuffer` from a `CVPixelBufferPool` of 3 IOSurface-backed BGRA buffers.
+2. Scale to 224x224 with `vImageScale_ARGB8888` and `kvImageHighQualityResampling` (Lanczos5). The default kernel left one fixture row at cosine 0.984 against PyTorch (edge differences up to 17/255 spread through attention); high quality passes every row (worst 0.991) for +0.008 ms (w1-app report, 2026-11-28) into a `CVPixelBuffer` from a `CVPixelBufferPool` of 3 IOSurface-backed BGRA buffers.
 3. Wrap with `MLFeatureValue(pixelBuffer:)`. The model's input is an RGB image type; Core ML handles BGRA to RGB [verify in w1-app: the stub set's fixture frame goes through `Preprocessor` and the stub encoder, and the `residual` rows must match the PyTorch rows shipped with it at cosine >= 0.99, which fails on swapped channels and also checks crop and scale (04 section 5)].
 4. Normalisation (ImageNet mean/std) happens inside the model, so the app never touches float pixels.
 
