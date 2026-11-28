@@ -31,6 +31,7 @@ OWNER_PHOTOS = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "own
 
 
 def owner_photo_paths() -> list[Path]:
+    """Committed owner photos (ADR-040); parity uses them once they exist, generated images until then."""
     return sorted(p for p in OWNER_PHOTOS.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"})
 
 
@@ -82,6 +83,185 @@ def run_export(args: argparse.Namespace) -> int:
     paths = export_models(classifier, sae, info, out)
     print(json.dumps({"out": str(out), "saeId": sid, "models": [p.name for p in paths]}, indent=1))
     return 0
+
+
+def add_image_source_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--subset", help="Open Images subset CSV from `livescope stats --make-subset` (uses its split)")
+    p.add_argument("--split", default="stats", choices=("stats", "causal"), help="subset split (default stats)")
+    p.add_argument("--images", required=True, help="image folder (Open Images <id>.jpg, or any *.jpg)")
+
+
+def example_images(args: argparse.Namespace):
+    """(ExampleImage list, attribution dict by id) from an Open Images subset or a plain folder."""
+    from livescope_ml.data.openimages import image_path, open_upright, read_subset_csv
+    from livescope_ml.stats import ExampleImage, folder_images
+
+    folder = Path(args.images)
+    if not args.subset:
+        return folder_images(folder), {}
+    subset = read_subset_csv(Path(args.subset))
+    records = [r for r in getattr(subset, args.split) if image_path(folder, r.image_id).exists()]
+    images = [ExampleImage(r.image_id, lambda r=r: open_upright(image_path(folder, r.image_id), r.rotation))
+              for r in records]
+    return images, {r.image_id: r.attribution() for r in records}
+
+
+def add_stats_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--make-subset", metavar="IMAGE_INFO_CSV",
+                   help="only write the seeded 5,500-image CC BY 2.0 subset CSV (--out FILE) and exit")
+    p.add_argument("--download", action="store_true", help="with --subset: fetch missing subset images into --images")
+    p.add_argument("--sae", help="SAE run or set directory")
+    p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
+    p.add_argument("--split", default="stats", choices=("stats", "causal"))
+    p.add_argument("--images", help="image folder")
+    p.add_argument("--out", required=True, help="output directory (or the subset CSV with --make-subset)")
+    p.add_argument("--batch-size", type=int, default=64)
+    p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
+    p.add_argument("--workers", type=int, default=16)
+    p.add_argument("--seed", type=int, default=0)
+
+
+def run_stats(args: argparse.Namespace) -> int:
+    from livescope_ml.data import openimages
+
+    if args.make_subset:
+        subset = openimages.seeded_subset(openimages.read_image_info(Path(args.make_subset)), seed=args.seed)
+        openimages.write_subset_csv(subset, Path(args.out))
+        print(f"wrote {args.out}: {len(subset.stats)} stats + {len(subset.causal)} causal images")
+        return 0
+    if args.download:
+        subset = openimages.read_subset_csv(Path(args.subset))
+        failures = openimages.download(subset.stats + subset.causal, Path(args.images), workers=args.workers)
+        print(f"downloaded subset; {len(failures)} failures")
+        for failure in failures[:20]:
+            print(f"  {failure}", file=sys.stderr)
+        return 0
+    if not (args.sae and args.images):
+        print("livescope stats: --sae and --images are required", file=sys.stderr)
+        return 2
+    from livescope_ml.backbone import Backbone, load_classifier
+    from livescope_ml.checkpoint import WEIGHTS, load_sae, sae_id
+    from livescope_ml.stats import compute_stats, write_stats
+
+    sae = load_sae(Path(args.sae))
+    images, _ = example_images(args)
+    backbone = Backbone(load_classifier(), sae.config.layer, sae.config.input_size)
+    acc = compute_stats(backbone, sae, images, _device(args.device), args.batch_size, args.workers, args.seed)
+    paths = write_stats(acc, images, sae.config.groups, Path(args.out), sae_id(Path(args.sae) / WEIGHTS),
+                        sae.config.input_size)
+    print(f"wrote {paths[0]} and {paths[1]} over {acc.images} images")
+    return 0
+
+
+def add_crops_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--stats", required=True, help="directory with stats.parquet and top_examples.parquet")
+    p.add_argument("--out", required=True, help="crops directory (thumbs/ and review/)")
+    p.add_argument("--thumbs", type=int, default=4, help="app thumbnails per feature (default 4)")
+    p.add_argument("--review-features", type=int, default=50, help="features sampled for the M1 sheet (default 50)")
+    p.add_argument("--review-crops", type=int, default=12, help="review crops per sampled feature (default 12)")
+    p.add_argument("--seed", type=int, default=0)
+    add_image_source_args(p)
+
+
+def run_crops(args: argparse.Namespace) -> int:
+    import json
+
+    import numpy as np
+    import pyarrow.parquet as pq
+
+    from livescope_ml.backbone import grid_side
+    from livescope_ml.crops import render_example_crops
+    from livescope_ml.review import sample_unlabelled
+
+    stats_dir = Path(args.stats)
+    stats = pq.read_table(stats_dir / "stats.parquet")
+    meta = stats.schema.metadata or {}
+    examples = pq.read_table(stats_dir / "top_examples.parquet").to_pydict()
+    sample = sample_unlabelled(np.asarray(stats.column("images")), args.seed, args.review_features)
+    images, _ = example_images(args)
+    loaders = {img.image_id: img.open for img in images}
+    size = int(meta.get(b"input_size", b"224"))
+    counts = render_example_crops(examples, loaders, grid_side(size), Path(args.out), args.thumbs,
+                                  set(sample.features), args.review_crops)
+    (Path(args.out) / "review_sample.json").write_text(json.dumps(
+        {"features": sample.features, "eligible": sample.eligible, "excluded_below_floor": sample.excluded_below_floor,
+         "sae_id": meta.get(b"sae_id", b"").decode()}, indent=1) + "\n")
+    print(json.dumps(counts))
+    return 0
+
+
+def add_review_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("action", choices=("build",), help="build a review sheet (score is w2)")
+    p.add_argument("--unlabelled", action="store_true", help="M1 unlabelled sheet (required in w1)")
+    p.add_argument("--crops", required=True, help="crops directory with review_sample.json and review/")
+    p.add_argument("--layer", type=int, required=True, help="layer shown in the sheet title")
+    p.add_argument("--out", required=True, help="output HTML path (a CSV template is written next to it)")
+
+
+def run_review(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.review import ReviewSample, build_unlabelled_sheet
+
+    if not args.unlabelled:
+        print("livescope review build: only --unlabelled is available until w2", file=sys.stderr)
+        return 2
+    crops = Path(args.crops)
+    meta = json.loads((crops / "review_sample.json").read_text())
+    sample = ReviewSample(meta["features"], meta["eligible"], meta["excluded_below_floor"])
+    out = build_unlabelled_sheet(sample, crops, Path(args.out), args.layer, meta.get("sae_id", ""))
+    print(f"wrote {out} ({len(sample.features)} features; {sample.excluded_below_floor} below the example floor)")
+    return 0
+
+
+def add_bundle_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--check", metavar="CATALOG_DIR", help="validate a FeatureCatalog folder (and owner fixtures)")
+    p.add_argument("--interim", action="store_true", help="write the interim catalog (real thumbnails, no labels)")
+    p.add_argument("--set", help="SAE set directory (sae.safetensors, metrics.json, models)")
+    p.add_argument("--stats", help="directory with stats.parquet and top_examples.parquet")
+    p.add_argument("--crops", help="crops directory with thumbs/")
+    p.add_argument("--subset", help="Open Images subset CSV for attributions")
+    p.add_argument("--metrics", help="metrics JSON (default: <set>/metrics.json)")
+    p.add_argument("--out", help="output FeatureCatalog directory (default: <set>/FeatureCatalog)")
+
+
+def run_bundle(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml import bundle
+
+    if args.check:
+        catalog = Path(args.check)
+        errors = bundle.validate_bundle(catalog)
+        fixtures = bundle.owner_fixtures(OWNER_PHOTOS)
+        if not fixtures:
+            print(f"named top-1 check skipped: {bundle.NO_OWNER_FIXTURES}")
+        elif not (catalog.parent / "LiveScopeEncoder.mlpackage").exists():
+            errors.append(f"owner fixtures exist but no models next to {catalog}")
+        else:
+            errors += bundle.named_top1_failures(catalog.parent, fixtures)
+        for error in errors:
+            print(f"bundle FAIL: {error}", file=sys.stderr)
+        print("bundle check passed" if not errors else f"bundle check failed ({len(errors)} errors)")
+        return 1 if errors else 0
+    if not (args.interim and args.set and args.stats and args.crops):
+        print("livescope bundle: pass --check DIR, or --interim with --set, --stats and --crops", file=sys.stderr)
+        return 2
+    from livescope_ml.data.openimages import read_subset_csv
+
+    set_dir = Path(args.set)
+    metrics = json.loads(Path(args.metrics or set_dir / "metrics.json").read_text())
+    attributions = {}
+    if args.subset:
+        subset = read_subset_csv(Path(args.subset))
+        attributions = {r.image_id: r.attribution() for r in subset.stats + subset.causal}
+    out = Path(args.out) if args.out else set_dir / "FeatureCatalog"
+    summary = bundle.build_interim(set_dir, Path(args.stats), Path(args.crops), metrics, attributions, out)
+    print(json.dumps(summary, indent=1))
+    errors = bundle.validate_bundle(out)
+    for error in errors:
+        print(f"bundle FAIL: {error}", file=sys.stderr)
+    return 1 if errors else 0
 
 
 def add_export_args(p: argparse.ArgumentParser) -> None:
@@ -254,6 +434,10 @@ COMMAND_ARGS = {
     "train": (add_train_args, run_train),
     "eval": (add_eval_args, run_eval),
     "export": (add_export_args, run_export),
+    "stats": (add_stats_args, run_stats),
+    "crops": (add_crops_args, run_crops),
+    "review": (add_review_args, run_review),
+    "bundle": (add_bundle_args, run_bundle),
 }
 
 
