@@ -13,6 +13,11 @@ struct ModelContractTests {
         #expect(models.catalog.saeID == models.contract.saeID)
         #expect(models.catalog.thumbTiers.shown >= models.catalog.thumbTiers.other)
     }
+
+    @Test func `installed catalog follows every bundle rule`() async throws {
+        let problems = try await TestArtifacts.modelSet().catalogBundle.problems()
+        #expect(problems.isEmpty, "\(problems.count) problems, first: \(problems.prefix(5))")
+    }
 }
 
 @Test func `compute units are fixed per role`() {
