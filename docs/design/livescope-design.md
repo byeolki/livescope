@@ -1,36 +1,52 @@
-# LiveScope design (v0.1, 2026-11-28)
+# LiveScope design
 
-Real-time, on-device vision SAE microscope for iPhone. Point the camera at anything; see which interpretable features a vision transformer activates, patch by patch, live.
+Version 1.0-draft, 2026-11-28. Single source of truth for LiveScope. The spec is split into numbered parts; this index carries the summary, the gates and the change log. Normative content changes only with the owner's approval and a new log entry.
 
-## Decisions (tentative, from independent review 11/28)
-- Backbone: DINOv2-S/14 with registers, 224 input (try 308), read layer 9-11. Reason: best patch-level features; Apple ships a Core ML DINOv2-S based model (Depth Anything V2 Small, 26-34 ms on iPhone 15/16 Pro at 518x392). Rejected: MobileCLIP/FastViT (hybrid conv, no uniform patch tokens), CLIP B/16 (noisy patch maps), SigLIP (too heavy).
-- SAE: Matryoshka BatchTopK, 384 -> 8192 (groups 512/2048/8192), k=32. Trained by us on a vast.ai RTX 5090 (streamed activations, ImageNet train, 64 patches/image). Public SAEs (Prisma, saev) only as baseline/fallback.
-- Fused Core ML package: backbone + SAE encoder, top-k indices/values computed in-model (raw 256x8k fp16 output is too large per frame).
-- Labels: VLM (Qwen2.5-VL-7B via vLLM) captions of top-activating crops, cross-scored with MobileCLIP; low-confidence labels hidden; hand-check 30 demo features.
-- Example crops from COCO (licensing), not ImageNet.
-- Stability: EMA on activations + hysteresis for top features.
-- Differentiator demo: Matryoshka "zoom" (coarse -> fine features) and a causal demo (ablate a feature, watch a downstream readout change live).
-- Same Swift core also builds a macOS webcam target for judges who cannot install the iPhone app.
+Point an iPhone at anything and see, live and on-device, which interpretable features a vision transformer uses, patch by patch, from coarse to fine, and what happens to the model's own answer when one is removed.
 
-## Week-1 pass/fail gates
-- Fused model p50 latency <= 25 ms on the owner iPhone 16 Pro (A18 Pro) and full camera loop >= 20 fps (fallback below 15 fps: lower resolution or fewer features).
-- Core ML fp16 vs PyTorch: patch cosine >= 0.99, top-10 feature overlap >= 80%.
-- SAE: explained variance >= 75%, dead features < 10%, training <= 8 h.
-- 50 random features hand-checked: >= 60% meaningful. VLM label accuracy >= 60%.
-- Static scene: consecutive-frame top-5 Jaccard >= 0.6.
+## Parts
 
-## Cut order if late
-Multiple backbones, layer switching, on-device text search, steering.
+| Part | Content |
+|-|-|
+| [01-product.md](01-product.md) | goals, non-goals, success criteria, user flows, every screen and state |
+| [02-architecture.md](02-architecture.md) | system diagram, `ml/` modules, `app/` targets and packages, ownership |
+| [03-ml-pipeline.md](03-ml-pipeline.md) | datasets and licences, streaming, SAE, training, metrics, feature stats, labelling, artefacts |
+| [04-model-contract.md](04-model-contract.md) | Core ML head and tail contract, catalog bundle format and size budget |
+| [05-app-runtime.md](05-app-runtime.md) | camera, preprocessing, concurrency, rendering, EMA + hysteresis, hit testing, budgets, macOS target |
+| [06-causal-demo.md](06-causal-demo.md) | ablation mechanism, readout, credibility, rejected alternatives |
+| [07-verification.md](07-verification.md) | test layers, gate-to-test matrix, on-device script |
+| [08-demo-and-writeup.md](08-demo-and-writeup.md) | video shot list, writeup outline, README plan |
+| [09-schedule.md](09-schedule.md) | milestones, day plan, GPU rentals, cut order, open questions for the owner |
+| [10-risks.md](10-risks.md) | risks, mitigations, measured fallback triggers |
+| [11-decisions.md](11-decisions.md) | decision log (ADR-001...) |
+| [12-licensing.md](12-licensing.md) | licences and attribution |
 
-## Schedule
-- 11/29-12/5: pipeline + gates
-- 12/6-12/12: overlay, tap inspector, feature browser, label search
-- 12/13-12/17: EMA, causal demo, Mac target, polish
-- 12/18-12/20: video, writeup, buffer. Submit by 12/21 14:00 KST.
+Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml-export.md), [spike-sae-throughput.md](../research/spike-sae-throughput.md), [spike-labeling.md](../research/spike-labeling.md). Plans: `docs/plans/livescope-w{1,2,3}-{ml,app}.md`, `livescope-w4-ship.md`.
 
-## Sources
-- https://huggingface.co/apple/coreml-depth-anything-v2-small
-- https://github.com/apple/ml-mobileclip
-- https://github.com/OSU-NLP-Group/saev
-- https://github.com/Prisma-Multimodal/ViT-Prisma
-- https://github.com/VimalMollyn/dinov2-coreml
+## Summary of the design
+
+- Backbone DINOv2 ViT-S/14 with registers at 224x224; SAE reads the patch tokens after block 10 of 12.
+- Matryoshka BatchTopK SAE 384 -> 8,192 (levels 512 / 2,048 / 8,192), k = 32, trained by us on 200M patch tokens streamed from COCO 2017 on one rented RTX 5090.
+- One fused Core ML head (backbone to block 10 + SAE encoder + per-level top-k in the graph) returns per-patch feature ids and values plus the residual; a small tail (blocks 11-12 + DINOv2's ImageNet linear head) gives the causal readout.
+- Labels by Qwen3-VL-8B on top-activating Open Images crops, confidence from held-out detection scoring, hand check by the owner.
+- SwiftUI app on a shared Swift package for iOS and a macOS webcam target; Metal overlay of the analysed frame; time-based EMA + hysteresis for a stable feature rail.
+- Originality: live Matryoshka zoom and a live causal ablation with a matched random control.
+
+## Gates (pass/fail, end of week 1 unless noted)
+
+| Gate | Threshold |
+|-|-|
+| Head latency on iPhone 16 Pro | p50 <= 25 ms; camera loop >= 20 fps (fallback below 15 fps) |
+| Core ML fp16 vs PyTorch | patch cosine >= 0.99, top-10 feature overlap >= 80% |
+| SAE | explained variance >= 75%, dead < 10%, training <= 8 h |
+| Interpretability (week 2) | 50 random features hand-checked: >= 60% meaningful; VLM label accuracy >= 60% |
+| Stability (week 2-3) | static scene consecutive-frame top-5 Jaccard >= 0.6 |
+
+Full list with IDs SC1-SC11 in [01-product.md](01-product.md) section 4, test mapping in [07-verification.md](07-verification.md).
+
+## Change log
+
+| Version | Date | Change |
+|-|-|-|
+| 0.1 | 2026-11-28 | first tentative decisions and gates |
+| 1.0-draft | 2026-11-28 | full spec split into parts 01-12; datasets changed to COCO (training) and Open Images (crops) (ADR-004); MobileCLIP scoring replaced with VLM held-out detection (ADR-008); causal readout fixed to DINOv2's linear head (ADR-007, ADR-010); per-level top-k slots (ADR-014); spike results added |

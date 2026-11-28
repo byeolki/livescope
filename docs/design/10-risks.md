@@ -1,0 +1,22 @@
+# 10 Risks, mitigations, fallback triggers
+
+Part of the LiveScope design (index: [livescope-design.md](livescope-design.md)). A trigger is a measured condition; when it fires the conductor applies the fallback and records it in the decision log, without waiting for a discussion, unless the fallback is on the escalate list.
+
+| ID | Risk | Likelihood / impact | Mitigation | Trigger | Fallback |
+|-|-|-|-|-|-|
+| R1 | Head model too slow on the A18 Pro Neural Engine | medium / high | Spike A measures on M4 Pro; the stub head (same graph and size as the real one) runs on the device by 12/2 | device p50 > 25 ms with `.cpuAndNeuralEngine` | in order: `.all`; read layer 9 (one block fewer); input 196 (14x14 patches); drop `featureMax`; then accept 15 fps with every second frame processed |
+| R2 | Top-k or another op falls off the Neural Engine | medium / medium | spike A checks per-op device placement | top-k on CPU costs > 3 ms or forces a CPU/ANE round trip | contract v2: dense `values` output with Swift top-k (Accelerate), or top-k only on G2 with G0/G1 slots from a cheaper in-graph op |
+| R3 | fp16 parity fails (patch cosine < 0.99) | low / high | LayerNorm and softmax in fp32 if needed | parity test fails | keep the failing ops in fp32 (`op_selector`), accept the latency cost |
+| R4 | SAE quality below gate | medium / high | 200M tokens, aux-k, Matryoshka prefixes, metrics every 500 steps | EV_8192 < 0.75 or dead >= 10% at the end of R1 | R3 rental: k = 48 and 300M tokens; if dead is the issue, k_aux 1024 and lr 1e-4 |
+| R5 | Features at layer 10 are not interpretable enough | medium / high | owner hand check of 50 features | SC5 < 60% | retrain at layer 11 (R3), with the causal tail reduced to one block |
+| R6 | VLM labels wrong | medium / medium | held-out detection scoring hides weak labels; manual labels for 30 demo features | SC6 < 60% | show only labels with confidence >= 0.85 plus manual demo labels; everything else "Feature #id" |
+| R7 | Causal effect too weak or not specific | medium / high (originality) | offline eval before UI work; pick demo scenes from the eval | SC9 < 80% or median drop < 0.1 in probability | report the honest number; ablate the top 3 features of the class together ("concept group") as the demo action, with a matched 3-feature control |
+| R8 | Live features flicker | medium / medium | EMA + hysteresis, time-based | SC7 or SC8 fails after tuning | Strong preset as default; raise `T_dwell` to 2 s |
+| R9 | Thermal throttling during the demo | medium / medium | thermal policy, phone on a stand without a case, short takes | `.serious` within 3 min of start on device | process every second frame from the start of S5; record takes under 2 min |
+| R10 | vast.ai instance unavailable, slow disk or preempted | medium / medium | checkpoint every 2,500 steps with full resume; runbook works on any CUDA 12 box with >= 24 GB VRAM | no 5090 offer under $1.2/h, or < 16 vCPUs | RTX 4090 (24 GB, buffer reduced to 2M tokens); training time estimate scales with spike B |
+| R11 | Dataset download slow or blocked | low / medium | COCO zips from the official mirror; Open Images val via its download script | download rate < 20 MB/s | COCO only for stats and crops too, restricted to CC BY images by the per-image licence id, with flickr URL attribution [verify per-image author availability] |
+| R12 | Licence problem with bundled crops | low / high | Open Images CC BY 2.0 only, attribution file, long-press credit in S4 | an image's licence field is not CC BY 2.0 | skip the image (automatic in `stats`) |
+| R13 | Judges cannot run anything | high / medium | video, Mac app, CLI, screenshots | - | covered by design; see [08-demo-and-writeup.md](08-demo-and-writeup.md) |
+| R14 | Schedule slip | medium / high | cut order, buffers, M1 go/no-go | any milestone exit missed by > 1 day | apply the next cut-order item and re-plan the remaining days the same evening |
+| R15 | The hackathon deadline or rules differ from the repo's | unknown / high | open question 1 in [09-schedule.md](09-schedule.md) | owner confirms a different date | re-plan with the same cut order |
+| R16 | Model or catalog mismatch between ml and app branches | medium / low | contract version and `saeId` checks at load, stub fixtures | app shows `modelError` in a test or on device | rebuild the release set from one `sae_id`; contract changes only via the conductor |
