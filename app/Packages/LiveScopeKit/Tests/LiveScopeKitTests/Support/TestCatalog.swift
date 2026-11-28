@@ -47,3 +47,14 @@ extension SlotLayout {
     /// Contract 2's layout (ADR-046), for tests that check the real geometry; production reads it from metadata.
     static let contract2 = SlotLayout(groupSizes: [512, 2048, 8192], slotsPerGroup: [26, 15, 7])!
 }
+
+extension FeatureCatalog {
+    /// A copy with one feature's confidence set, for copy tests.
+    init(copying catalog: FeatureCatalog, settingConfidenceOf feature: Int, to confidence: Double) {
+        var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(catalog)) as! [String: Any]
+        var features = json["features"] as! [[String: Any]]
+        features[feature]["confidence"] = confidence
+        json["features"] = features
+        self = try! FeatureCatalog.decode(from: JSONSerialization.data(withJSONObject: json))
+    }
+}

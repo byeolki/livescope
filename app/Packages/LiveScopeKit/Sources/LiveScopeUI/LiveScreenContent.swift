@@ -88,6 +88,8 @@ public struct LiveScreenActions {
     public var resume: () -> Void = {}
     /// The level control.
     public var setLevel: (MatryoshkaLevel) -> Void = { _ in }
+    /// The browse button: open S3.
+    public var openBrowser: () -> Void = {}
 
     public init() {}
 }

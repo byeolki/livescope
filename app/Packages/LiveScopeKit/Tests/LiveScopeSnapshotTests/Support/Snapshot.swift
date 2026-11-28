@@ -13,9 +13,11 @@ nonisolated enum Snapshot {
     /// The Mac window's minimum size (05 section 10).
     static let macSize = CGSize(width: 430, height: 900)
     static let scale: CGFloat = 2
-    /// Per-channel difference treated as equal, and the share of pixels allowed beyond it.
+    /// Per-channel difference treated as equal, and the share of pixels allowed beyond it. Re-renders of
+    /// unchanged screens differ in at most 0.013% of pixels (anti-aliasing); one added 15 pt icon changes about
+    /// 0.04%, so 0.03% passes the first and catches the second.
     static let channelTolerance = 8
-    static let pixelShareTolerance = 0.002
+    static let pixelShareTolerance = 0.0003
 
     static let appDirectory = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../..").standardizedFileURL
     static let referenceDirectory = appDirectory.appending(path: "Packages/LiveScopeKit/Tests/__Snapshots__")

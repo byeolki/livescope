@@ -94,6 +94,18 @@ public struct LiveScreen: View {
         actions.inspect(patch)
     }
 
+    private func topBarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.overCameraText)
+                .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     /// One large symbol when there is no picture to show (house-style visual 12).
     private var cameraSymbol: String? {
         switch content.phase {
@@ -110,17 +122,15 @@ public struct LiveScreen: View {
                 LevelControl(level: content.level, onSelect: actions.setLevel)
             }
             Spacer()
-            if content.phase == .live {
-                Button(action: actions.trySamplePhotos) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.overCameraText)
-                        .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
-                        .background(Capsule().fill(Palette.overCamera))
-                        .contentShape(Capsule())
+            if isInspectable {
+                // Browse and the photo source share one capsule (01 section 7, S1 layout).
+                HStack(spacing: 0) {
+                    topBarButton("square.grid.2x2", label: "Browse features", action: actions.openBrowser)
+                    if content.phase == .live {
+                        topBarButton("photo.on.rectangle", label: "Sample photos", action: actions.trySamplePhotos)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Sample photos")
+                .background(Capsule().fill(Palette.overCamera))
             }
         }
         .frame(height: Tokens.Control.capsuleHeight)

@@ -16,6 +16,8 @@ import AppKit
 public final class LiveViewModel {
     public private(set) var content: LiveScreenContent
     public private(set) var frame: FrameSurface = .none
+    /// The sheet over S1: the browser (S3, which pushes S4) or S4 on its own.
+    public var sheet: LiveSheet?
 
     private static let logger = Logger(subsystem: "me.byeolki.livescope", category: "live")
     private static let hudInterval: Double = 0.5
@@ -94,6 +96,8 @@ public final class LiveViewModel {
         actions.inspect = { [weak self] patch in self?.inspect(patch) }
         actions.resume = { [weak self] in self?.resumeLive() }
         actions.setLevel = { [weak self] level in self?.setLevel(level) }
+        actions.openBrowser = { [weak self] in self?.sheet = .browser }
+        actions.openFeature = { [weak self] feature in self?.sheet = .detail(feature) }
         return actions
     }
 
@@ -144,6 +148,26 @@ public final class LiveViewModel {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
+    }
+
+    // MARK: Browser and detail
+
+    /// The loaded catalog for S3/S4; nil while loading or after a load error.
+    public var catalog: FeatureCatalog? { presenter?.catalog }
+    public var catalogImages: CatalogImages? { presenter?.images }
+
+    /// Why S3 has no catalog (`catalogMissing` uses the S1 `modelError` reason).
+    public var catalogMissingReason: String? {
+        if case .modelError(let reason) = content.phase { return reason }
+        return presenter == nil ? "The feature catalog is still loading." : nil
+    }
+
+    /// S4 "Find in camera" (01 F5): close the sheets and Spotlight the feature from its exact column, whether or
+    /// not it is in the rail; a frozen frame resumes so the camera shows where it is now.
+    public func findInCamera(_ feature: Int) {
+        sheet = nil
+        content.spotlightFeature = feature
+        if content.inspection != nil { resumeLive() } else { redrawOverlay() }
     }
 
     /// Chip tap: Spotlight that feature; tapping the Spotlight chip again returns to Map (01 F2).

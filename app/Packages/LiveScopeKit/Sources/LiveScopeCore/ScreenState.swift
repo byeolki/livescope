@@ -72,9 +72,12 @@ public enum ScreenState: String, CaseIterable, Sendable {
     /// S5 and S6 states; w3-app empties it.
     public static let pendingStates: Set<ScreenState> = Set(allCases).subtracting(snapshottedStates)
 
-    /// States built and snapshotted so far: the six w1 S1 states, then S1 `frozen` and S2 (w2-app T4).
+    /// States built and snapshotted so far: the six w1 S1 states, then S1 `frozen` and S2 (w2-app T4), S3 and
+    /// S4 (T6).
     public static let snapshottedStates: Set<ScreenState> = [
         .liveLoadingModel, .liveLive, .liveCameraDenied, .liveCameraUnavailable, .liveModelError, .liveSampleMode,
         .liveFrozen, .inspectorDefault, .inspectorEmpty, .inspectorFrozenSample,
+        .browserDefault, .browserNoResults, .browserCatalogMissing,
+        .featureDetailDefault, .featureDetailUnlabelled, .featureDetailDense,
     ]
 }

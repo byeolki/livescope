@@ -5,7 +5,7 @@ struct ScreenStateTests {
     @Test func `allowlist holds every state not yet snapshotted`() {
         #expect(ScreenState.pendingStates.count == ScreenState.allCases.count - ScreenState.snapshottedStates.count)
         #expect(ScreenState.pendingStates.isDisjoint(with: ScreenState.snapshottedStates))
-        #expect(ScreenState.snapshottedStates.allSatisfy { $0.screen == .live || $0.screen == .inspector })
+        #expect(ScreenState.snapshottedStates.allSatisfy { [.live, .inspector, .browser, .featureDetail].contains($0.screen) })
     }
 
     @Test func `launch argument accepts full ids and S1 state names`() {
