@@ -1,0 +1,127 @@
+{
+  "status": "done",
+  "summary": "Read-only second-round review of origin/main at 8e298f9 (design index and parts 01-12, all eight plans, three spikes, both review JSONs, CLAUDE.md, .gitignore). No files edited, nothing committed, no builds or tests run. No blocker remains. The one first-round blocker (encoder token-assembly order) is resolved in 04 section 2.1, 03 section 1, w1-ml T2 acceptance and test_contract. All 17 first-round majors (10 in the design review, 7 in the verification review) are resolved in substance, not just mentioned: early validation in R1 (ADR-023), exact z-column ablation and Spotlight (ADR-024), control with random-direction fallback and SC9b (ADR-025), frozen-frame causal view, SC12 with level-aware rail and RISK-17, day-sized cut tiers, Mac target from w1, video skeleton in week 2, offscreen snapshot renderer with one reference folder, visual-direction checkpoint, thumbnail ladder whose arithmetic closes, slot-overflow metric with RISK-18, pinned classes.json, 8+8 hard-negative scoring on a 1/32 grid, corrected COCO and Open Images licence text, and the Devpost rules closed everywhere (grep finds no stale rubric names, aggregator URL or old crop counts). SC1-SC13, ADR-001 to ADR-037 and RISK ids are consistent across the index, parts and plans; the 05 section 9 budget sums and cut-tier sums check out. The revision introduced five major gaps, all cheap to fix before work starts: (1) the app-side matched control needs per-feature mass and active-patch count for all 8,192 features, which contract v1 does not expose; (2) the w1 day plan orders stub export (ml T7, 12/2) and app artefact packaging (app T8, 12/3) after the app tasks and the 12/2 device install that depend on them, and the two worktrees have no stated handoff path; (3) the interim catalog has no labels while rail eligibility requires shown labels, so the rail is empty from 12/6 to 12/11; (4) the w1-ml named-top-1 acceptance cannot pass with generated fixtures and the classes.json source is not concretely obtainable as written; (5) the macOS verification command is not guaranteed background-safe and the plans do not say how tests find the stub models. Both week-1 plans can start T1-T2 today without a GPU (xcodegen, uv, Xcode 27.1 and an 'iPhone 17' simulator are present; Touches are disjoint); fix the majors before T3/T7.",
+  "branch": "main",
+  "commits": [],
+  "tests": [
+    {
+      "name": "Tooling named in the week-1 plans exists",
+      "command": "which xcodegen uv xcodebuild; xcodebuild -version; xcrun simctl list devices available; git worktree list",
+      "result": "passed",
+      "details": "xcodegen and uv in /opt/homebrew/bin, Xcode 27.1, simulator 'iPhone 17' available (shutdown). Worktrees work/ml and work/app are separate directories under ~/.paseo/worktrees/06kdpd3a/, both at 6cc1dfe, behind main 8e298f9."
+    },
+    {
+      "name": "Plan verification commands (pytest, xcodebuild test, bundle --check)",
+      "command": "cd ml && uv run pytest -q; cd app && xcodegen generate && xcodebuild test ...",
+      "result": "skipped",
+      "details": "No code exists yet (ml/ and app/ are not created); this was a document review only."
+    }
+  ],
+  "reviewFindings": [
+    {
+      "severity": "major",
+      "file": "docs/design/04-model-contract.md",
+      "finding": "New gap from ADR-024/025: the app cannot pick the matched control from contract v1. 05 section 8 selects g by total mass sum_p z_pg and active-patch count within 0.5x-2x of f's, over every active feature, but the encoder exposes only `featureMax` [1, 8192], and 04 section 2.3 limits reads to at most 8 columns per frame. Computing mass and count from the top-k slots is the truncated path ADR-024 just removed; scanning all of z (2M fp16 values) contradicts 'never copied whole' and is not budgeted in 05 section 9. Fix before w1-ml T7 implements the contract (otherwise it is a contract-2 bump in week 3): add two encoder outputs `featureSum` float16 [1, 8192] and `featureCount` float16 [1, 8192] (reduce_sum of z and of z > 0 over patches; cheap ANE ops like featureMax; counts <= 256 are exact in fp16), list them in 04 section 2.1, ModelContractTests and test_contract, and state in 05 section 8 that candidates are filtered on these and only the winner's column is read. Alternative without a contract change: one vDSP pass over the frozen frame's z at control-pick time, with its cost added to 05 section 9 and the 2 s re-pick limit in live mode."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/09-schedule.md",
+      "finding": "Week-1 task order contradicts its own dependencies. (a) w1-app T3 (11/30, colour-probe test 'on the stub model') and T4 (12/1, ModelContractTests, HUD on stub) need the stub models, but w1-ml T7 exports them on 12/2. The app plan's workaround (the app worker exports a throwaway stub) needs a torch + coremltools environment outside `app/**` and would not have 'the same graphs and sizes', which the 12/2 SC1 gate requires. (b) w1-app T8 (fetch-artifacts.sh, models in the Sources phase, `.mlmodelc` in the .app) is on 12/3, after the 12/2 device install that needs models inside the app. (c) The handoff path is undefined: `uv run livescope export --stub --out ../artifacts/stub` lands in the ml worktree (~/.paseo/worktrees/.../ml/artifacts/stub, gitignored), which the app worktree cannot reach by a relative path. Fix: split w1-ml T7 into T7a 'stub export + contract test' done on 11/30 right after T2/T4 (a random SAE needs no training code) and T7b parity; move w1-app T8 before T3; drop the throwaway-stub sentence; name one absolute handoff location (e.g. the main checkout's gitignored `artifacts/stub/`) in both plans and make it the default of `fetch-artifacts.sh --stub`. Update the 09 day plan rows 11/30-12/3 to match."
+    },
+    {
+      "severity": "major",
+      "file": "docs/design/05-app-runtime.md",
+      "finding": "The interim catalog contradicts rail eligibility. 04 section 4 defines the interim catalog as all `labelSource = none` (so `labelShown` is false everywhere), and w2-app develops against it from 12/6; but 05 section 5.1 makes a feature eligible only if 'labelled unless Show unlabelled is on', and S2 shows low-confidence rows only with that toggle. As written the rail and Map are empty and S1 sits in `noFeatures` for the whole 12/6-12/11 period, including on the owner's device. Fix: add to 04 section 4 and 05 section 5.1 that when `catalog.interim` is true every non-dead, non-dense feature is eligible and shown as 'Feature #id' (toggle forced on, HUD shows 'interim catalog'); add a CatalogTests/FeatureStabilizerTests case; say in 03 section 10 that zoom-check at M1 uses the same eligibility, and re-run zoom-check with the `labelShown` filter in w2-ml T7, since SC12 measured on all features need not hold for the roughly 3,500 shown ones."
+    },
+    {
+      "severity": "major",
+      "file": "docs/plans/livescope-w1-ml.md",
+      "finding": "T8's acceptance '`bundle --check` passes on the stub interim catalog, including the named top-1 on 4 fixture photos' is not satisfiable as written. (a) Until the owner's photos arrive the fixtures are generated images with no hand-checkable ImageNet class, and the owner's photos live in gitignored `ml/.cache/owner-photos/` and may not be committed before w3, so the test has no committed input and no committed expectation. (b) The pinned source is described as 'the ILSVRC2012 devkit `LOC_synset_mapping.txt`'; that file comes from the Kaggle localisation package rather than the devkit (the devkit carries meta.mat) [verify], both need an account, and 12-licensing notes image-net.org was unreachable. The worker cannot fetch it non-interactively, and 04 forbids ad-hoc lists. Fix: commit the 1000-line mapping once as `ml/src/livescope_ml/data/imagenet_synsets.tsv` (wnid, first lemma) with its exact URL and SHA-256 recorded in 04 section 3 and 12; add a test that wnids are sorted and that index 0/999 are n01440764/n15075141; cross-check names against torchvision's bundled ImageNet category list, which is already installed. For the named top-1 test, make it skip with a visible reason when no labelled fixtures are present, and add the expectation file (photo name -> class) as an owner step on 12/2; say this in T8 and in 04 section 6."
+    },
+    {
+      "severity": "major",
+      "file": "docs/plans/livescope-w1-app.md",
+      "finding": "Background-safety and test wiring are underspecified for the Mac. `xcodebuild test -scheme LiveScopeMac -destination 'platform=macOS'` is annotated 'unit tests only', but if `LiveScopeKitTests` is hosted by the app (the usual way to reach bundled `.mlmodelc` files) the test run launches the Mac window and a camera permission prompt on the owner's screen. The plans never say how ModelContractTests, the colour-probe test or FrameRenderingTests locate the stub models, which are in the app targets' Sources phase and not in git. T6 also asks for stills 'in the Mac window' without saying they must not come from a launched app. Fix: state in T1 that `LiveScopeKitTests` is a host-less logic test bundle on macOS (no TEST_HOST), that tests load models from `app/Artifacts/` via a path injected at build time or compile them with `MLModel.compileModel(at:)`, and that tests needing models skip with a clear message when `fetch-artifacts.sh --stub` has not run; T6 Mac stills come from `ImageRenderer` at 430x900 in a macOS unit test; move 'the built .app contains three .mlmodelc directories' out of ModelContractTests (07 section 3) into a post-build script check. Add one owner step 'launch LiveScopeMac, webcam overlay and HUD visible' to T9, because the M1 exit 'live overlay with HUD on iOS and Mac' has no check today."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/plans/livescope-w1-app.md",
+      "finding": "The SC10 coverage test cannot pass in week 1 as literally specified. T2 creates `ScreenState` as 'the enum of every state in 01 section 7' (02 section 4) and T7's coverage test 'fails on a missing light or dark reference', while only six S1 states are in w1 scope (w2-app T7 says 'passes for every S1-S4 state', which implies staged scope). Fix: give `ScreenState` an explicit `implementedThrough` list (or a per-plan pending allowlist checked into the test) that w2 and w3 shrink to empty; SC10 is met when the allowlist is empty."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/05-app-runtime.md",
+      "finding": "Section 2 step 3 and w1-app T3 verify BGRA-to-RGB order 'via a colour-probe output' on the stub model, but contract v1 has no such output (only z, featureMax, residual). Fix: have `export --stub` also write a fixture frame (PNG) plus the expected `residual` for a few patch rows from PyTorch; the app test feeds the frame through Preprocessor + stub encoder and checks cosine >= 0.99, which fails on swapped channels and also covers crop and scale. Describe it in 04 section 5."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/plans/livescope-w1-ml.md",
+      "finding": "T7 and T8 share one day (12/2) and T8 alone is eight deliverables (openimages listing, stats, crops, review sheet, causal, zoom, demo-image, interim bundle), with R1 planned the next day. Also the R1 list in 09 section 3 and the T9 runbook put 'export' and 'parity on the real models' inside the rental, but Core ML predict, `MLComputePlan` and the parity test need macOS. And R1 is shown across 12/3-12/4 although it is budgeted as <= 5 h. Fix: split T8 into T8a (openimages, stats, crops, interim bundle, review sheet; needed for SC5 and the app) and T8b (causal, zoom-check, demo-image); state that R1 is one continuous session started only when T8a/T8b tests pass (use the 12/5 buffer if needed); state that the rental copies back `sae.safetensors`, stats and JSON outputs, and that export, parity and compute-plan checks run on the Mac afterwards."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/10-risks.md",
+      "finding": "RISK-1 / ADR-020 trade the layer-11 spare for a layer-9 SAE when the 12/2 stub check fails SC1, but ADR-020 itself measures a block at about 0.3 ms on the M4 Pro, so reading layer 9 cannot rescue a p50 above 25 ms, while losing layer 11 removes the RISK-5 interpretability fallback. Fix: on an SC1 failure train layers 9, 10 and 11 (a third SAE is 11-30 minutes of R1), or drop the layer-9 step and go straight to the 196 input. Also state in 04 that the encoder/tail block split follows `livescope.layer` and that choosing layer 11 (or 9) at M1 does not bump the contract version; sections 2.1 and 3 currently hard-code blocks[0..9] and blocks[10..11], and the tail budget in 05 section 9 assumes two blocks."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/09-schedule.md",
+      "finding": "The cut tiers are day-sized but not time-aware, so the first-round concern is only partly closed for a late slip. By M3 most of Tier B (S3 browser 12/9, detection scoring and SC9b in R2 on 12/8) and the Tier A labelling item are already built, and Tier C's 1.5 days for the Mac target is overstated once the target exists from w1. What is still cuttable after 12/12 is roughly 2 days (rotor, hold-to-compare, S5 live, S0 intro). Fix: add a 'cut by' date per row and a short 'still cuttable in M3' list (S5 live mode, S0, rotor, hold-to-compare, About diagram, Mac zip packaging), and re-estimate Tier C as the remaining Mac work."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/04-model-contract.md",
+      "finding": "The thumbnail ladder can change tier counts (shown 4 -> 3, other 2 -> 1), but 07 section 3 CatalogTests hard-code '4 shown, 2 other, 0 dead' and 01 S4/S2 copy fixes 4 and 2. Fix: add `thumbTiers: {shown, other}` to catalog.json and the schema, have the UI and CatalogTests read counts from it, and word the screens as 'up to'."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/design/03-ml-pipeline.md",
+      "finding": "The M1 SC5 sample is 50 uniformly sampled non-dead features with 12 top crops each, taken from only 5,000 images; section 7 already notes rare features will have fewer than 48 examples. Features with very few crops will read as 'not meaningful' and bias SC5, which decides the layer. Fix: sample from features with at least 12 example images in the subset and report how many non-dead features were excluded, per layer."
+    },
+    {
+      "severity": "minor",
+      "file": "docs/plans/livescope-w3-app.md",
+      "finding": "Later-week ordering slips, not affecting week 1: w3-app T1 (12/13) is accepted against 'the w3-ml sample-photo fixtures', which w3-ml T3 produces on 12/15; w2-ml T1's acceptance (image and token counts from full-validation stats) is dated 12/6 but the run is in R2 on 12/8; w2-video's placeholder option 'screen recordings of the Mac build' needs a visible app launch (keep only the simulator-screenshot option or mark it owner-approved). Fix: accept w3-app T1 against the rough 12/2 photos' readouts from w1-ml `demo-image`; move w2-ml T1's counts to T4."
+    },
+    {
+      "severity": "nit",
+      "file": "docs/design/04-model-contract.md",
+      "finding": "Stale section references after 03 gained section 10 (Zoom check): 04 section 1 metadata table says sae_id is defined in 'section 10 of 03' and 03 section 2 says '`attributions.json` (section 10)'; both are now section 11. 03 section 10 says 'a reserved G1/G2 rail feature' at Fine, but 05 section 5.3 reserves Fine slots for G2 only. The 09 day plan labels w2-ml T2 'labeller' where the plan's T2 is VLM grids. spike-labeling's body still says '>= 24 example images' and ranks 13-24 against 03's 28 and 13-28; its addendum should state the new eligibility. Add `artifacts/**` (gitignored) to w1-ml Touches, since `--out ../artifacts/stub` writes outside `ml/**`."
+    }
+  ],
+  "lessons": [
+    {
+      "rule": "When a review fix moves a computation to a new place, re-derive what that place can actually read from the interface, not only the quantity the fix was about.",
+      "evidence": "ADR-024/025 made ablation exact through single z columns and matched the control on mass and active-patch count, but the app-side picker needs those two numbers for all 8,192 features and contract v1 exposes only featureMax."
+    },
+    {
+      "rule": "After inserting an early-validation artefact, walk every consumer rule with that artefact's actual field values.",
+      "evidence": "The interim catalog (all labelSource = none) was added so the app has real data from 12/6, but rail eligibility in 05 section 5.1 still requires a shown label, which leaves the rail empty for the week the interim catalog exists."
+    },
+    {
+      "rule": "A day plan must be checked as a dependency graph across workers: every task's acceptance input must exist the day before, at a path the other worktree can reach.",
+      "evidence": "w1-app T3/T4 (11/30-12/1) and the 12/2 device install depend on stub models exported by w1-ml T7 on 12/2 and packaged by w1-app T8 on 12/3; the stub's output path is relative to the ml worktree."
+    },
+    {
+      "rule": "An acceptance test that names a fixture must say where the committed fixture and its expected value come from on the day the task runs.",
+      "evidence": "w1-ml T8 requires the named top-1 on 4 fixture photos while fixtures are generated images until 12/2 and the owner's photos stay in a gitignored cache; the class-name mapping is pinned to a file that needs an account to download."
+    }
+  ],
+  "needsManualCheck": [
+    "iPhone 16 Pro, 12/2 (stub) and 12/4 (real): SC1 p50/p95 and SC2 fps from the HUD; the 12/2 result gates R1 and the layer set.",
+    "iPhone 16 Pro: first-launch ANE compile time and cache hit on later launches; cost of the z handoff with and without outputBackings; cost of column reads (and of the control-candidate pass, if the full-z option is chosen).",
+    "Mac: launch LiveScopeMac once in week 1 (webcam overlay, HUD, mirrored hit testing, camera prompt). No automated check covers it and the M1 exit names it.",
+    "Owner on 12/2: visual-direction stills (light/dark, iPhone and Mac), 6-12 demo-scene photos, and the hand-checked ImageNet class for each photo used as a named-top-1 fixture.",
+    "xcodegen's default build phase for .mlpackage (compile vs resource) and whether Core ML stub models load in the iOS simulator test bundle; both are [verify] in the plans and were not reproduced here.",
+    "Whether `LOC_synset_mapping.txt` is the Kaggle file rather than part of the ILSVRC2012 devkit, and a non-gated URL for the committed mapping; stated from memory in this review, not checked online.",
+    "This review ran no builds, tests or web checks; external facts confirmed by the first-round verification review were not re-fetched."
+  ],
+  "openQuestions": [
+    "1. Control matching in the app: add `featureSum` and `featureCount` outputs to the encoder in contract v1 now (recommended; cheap, before any code exists), or keep v1 and scan the frozen frame's z on the CPU at pick time?",
+    "2. If the 12/2 stub check fails SC1: train layers 9, 10 and 11 in R1 (recommended; about 30 more minutes of rental) or 9 and 10 only as written, giving up the layer-11 interpretability spare?",
+    "3. Named-top-1 fixtures: may 3-4 of your 12/2 photos be committed (resized, EXIF stripped) as test fixtures with their hand-checked class in week 1, instead of waiting for the w3 sample-photo approval? Recommended yes; otherwise the test skips until w3.",
+    "4. Class-name source: approve committing a 1000-line wnid/lemma mapping file with a recorded URL and hash (recommended), given the ImageNet/Kaggle originals need an account?",
+    "5. Stub handoff location between the ml and app worktrees: the main checkout's gitignored `artifacts/` (recommended) or another path?",
+    "6. Carried forward unchanged from 09 section 5: approval of rentals R1/R2 (R3 on trigger, <= $15 total), TestFlight (default no), your scheduled time slots, and the repository licence (MIT default)."
+  ]
+}
