@@ -33,7 +33,7 @@ Suite re-run by the conductor: `cd ml && uv run pytest -q` -> 87 passed, 2 skipp
 | T4 capture + preprocessing | done | c90911b, 731397f | fixture residual cosine >= 0.99 on every row (worst 0.9918 Mac, 0.9910 simulator); swapped channels fail (0.73) |
 | T5 engine + HUD | done | 06fa22e | frame-drop and thermal policy tests |
 | T6 rendering (live + offscreen) | done | 3e33463, c523f04 | `FrameRenderingTests`; Spotlight snapshot |
-| T7 visual direction | done; owner approved A "Instrument" on 2026-11-29 (ADR-043) | 875dd26 (to be rewritten with JPEG stills) | 16 stills via `ImageRenderer`, no app launched |
+| T7 visual direction | done; owner approved A "Instrument" on 2026-11-29 (ADR-043) | e806054 (history rewritten with JPEG stills), 17125f2 (B removed from the tree), 03a9af4 (B mock code removed), 845f165 (stills writer saves JPEG) | 16 stills via `ImageRenderer`, no app launched |
 | T8 S1 states, snapshots, staged SC10 allowlist | done | 4dd44cb | 12 references; coverage test passes with the staged allowlist; headless simulator screenshot |
 | T9 device and Mac check scripts | done; running them is an owner action | 238976f | - |
 
@@ -44,7 +44,7 @@ Suites: iOS Simulator `xcodebuild test` 66 + 6 tests passed (worker run); macOS 
 1. `Preprocessor` uses high-quality (Lanczos5) resampling; 05 section 2 updated on main.
 2. Mac shows every camera mirrored in w1 (no position on macOS); revisit if the owner uses an iPhone as webcam.
 3. The temporary start panel (`awaitingStart`) stays until S0 lands in w2.
-4. The visual-direction PNGs (21 MB) are re-encoded to JPEG in the local `work/app` history, and the B stills are removed from the tree (kept only in history), per the owner on 2026-11-29.
+4. The visual-direction PNGs are re-encoded to JPEG in the local `work/app` history (visual-direction stills 13 MB -> 1.7 MB, shots folder 21 MB -> 9.9 MB, branch blobs 24.0 MB -> 15.8 MB; no PNG of the proposals remains in the branch history), B is removed from the tree and from the mock code (kept only in history), and the stills writer now saves JPEG, per the owner on 2026-11-29. `swift test`: 66 + 7 tests pass.
 5. `.gitignore`: `data/` scoped to the repo root (e42364b) so `ml/src/livescope_ml/data/` is tracked.
 
 ## Pending owner actions
