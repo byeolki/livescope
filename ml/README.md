@@ -66,12 +66,15 @@ From here every command uses `uv run --no-sync` so the CUDA wheel stays installe
 
 ### 3. Downloads (on the rental, ~15-30 min, ~45 GB)
 
-COCO 2017 train + unlabeled (https://cocodataset.org/#download; ~18 GB + ~19 GB zips [verify sizes]):
+COCO 2017 (https://cocodataset.org/#download). In R1 images.cocodataset.org gave only ~5-7 MB/s from Korea,
+so `train2017.zip` (19,336,861,798 bytes, the same size as the official file) came from the Hugging Face mirror
+`pcuenq/coco-2017-mirror` at ~90 MB/s and `unlabeled2017` was dropped (R1 trained on train2017 only):
 
 ```bash
+apt-get install -y -qq unzip build-essential   # build-essential: vLLM's triton kernels need a C compiler
 mkdir -p /workspace/data/coco && cd /workspace/data/coco
-wget -q http://images.cocodataset.org/zips/train2017.zip & wget -q http://images.cocodataset.org/zips/unlabeled2017.zip & wait
-unzip -q train2017.zip && unzip -q unlabeled2017.zip && rm train2017.zip unlabeled2017.zip
+HF_HUB_ENABLE_HF_TRANSFER=1 hf download pcuenq/coco-2017-mirror train2017.zip --repo-type dataset --local-dir .
+unzip -q train2017.zip && rm train2017.zip
 cd /workspace/ml
 ```
 
@@ -115,6 +118,24 @@ tmux new -s r1 'bash scripts/r1.sh 2>&1 | tee runs/r1.log'
 `metrics.json` holds EV per level, L0 total and per group, per-group active counts and slot overflow, dead and
 dense fractions and SC13. If any group's `overflow_mass_share` exceeds 0.05, propose new slot counts (that
 group's `active_p95`, total <= 48) to the conductor before the interim bundle (contract 2, RISK-18).
+
+### 5b. R2 labelling in the same session (ADR-044)
+
+The VLM runs in its own environment (vLLM 0.34 pulls its own torch), reached through JSONL files by
+`livescope label` and `livescope score`:
+
+```bash
+uv venv -p 3.12 /workspace/vllm-env && uv pip install -p /workspace/vllm-env/bin/python vllm "huggingface_hub[hf_transfer]"
+HF_HUB_ENABLE_HF_TRANSFER=1 /workspace/vllm-env/bin/hf download Qwen/Qwen3-VL-8B-Instruct --local-dir /workspace/models/Qwen3-VL-8B-Instruct
+uv run --no-sync livescope stats --make-subset /workspace/data/oi/image-info.csv --full --out /workspace/data/oi/full.csv
+uv run --no-sync livescope stats --download --subset /workspace/data/oi/full.csv --images /workspace/data/oi/images --workers 24
+tmux new -s r2 'bash scripts/r2.sh 11 10 2>&1 | tee runs/r2.log; bash scripts/r2-relabel.sh 11 10 2>&1 | tee runs/r2-relabel.log'
+```
+
+`scripts/r2.sh` runs full-validation stats and crops, `label` (crops, grids, the GPU pass for outlines and the
+easy-negative pool, vLLM with one retry) and `score` (2 held-out trials). `scripts/r2-relabel.sh` re-asks the
+features whose label describes the red location box (prompt plus a one-sentence marker note) and rescores them.
+R1 measured ~20 req/s for labels and scores; one layer takes ~50 min including stats.
 
 ### 6. Copy back and destroy (~5-10 min)
 
