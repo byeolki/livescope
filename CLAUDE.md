@@ -1,6 +1,6 @@
 # LiveScope
 
-Solo hackathon project (Arbiter Hacks V1, General track). Submission deadline 2026-12-21 14:00 KST; judges weigh technical execution 35, originality 25, completeness and polish 25, demo 15. Everything in this repo must be built during the hackathon: do not copy code from other projects or from prior-art repos (saev, ViT-Prisma, dinov2-coreml); cite any dataset or pretrained weights in the README.
+Solo hackathon project (Arbiter Hacks V1, General track). Submission deadline 2026-12-21 14:00 KST; judges weigh Technical Execution 35, Innovation & Originality 25, Completeness & Polish 25, Presentation & Demo Clarity 15 (official rules: https://arbiter-hacks-v1.devpost.com/). Everything in this repo must be built during the hackathon: do not copy code from other projects or from prior-art repos (saev, ViT-Prisma, dinov2-coreml); cite any dataset or pretrained weights in the README.
 
 Read `docs/design/livescope-design.md` before changing anything. It holds the decisions, week-1 gates and cut order.
 
