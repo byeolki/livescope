@@ -33,7 +33,7 @@ Suite re-run by the conductor: `cd ml && uv run pytest -q` -> 87 passed, 2 skipp
 | T4 capture + preprocessing | done | c90911b, 731397f | fixture residual cosine >= 0.99 on every row (worst 0.9918 Mac, 0.9910 simulator); swapped channels fail (0.73) |
 | T5 engine + HUD | done | 06fa22e | frame-drop and thermal policy tests |
 | T6 rendering (live + offscreen) | done | 3e33463, c523f04 | `FrameRenderingTests`; Spotlight snapshot |
-| T7 visual direction | done, awaiting owner pick (A "Instrument" recommended, B "Viewfinder") | 875dd26 | 16 stills via `ImageRenderer`, no app launched |
+| T7 visual direction | done; owner approved A "Instrument" on 2026-11-29 (ADR-043) | 875dd26 (to be rewritten with JPEG stills) | 16 stills via `ImageRenderer`, no app launched |
 | T8 S1 states, snapshots, staged SC10 allowlist | done | 4dd44cb | 12 references; coverage test passes with the staged allowlist; headless simulator screenshot |
 | T9 device and Mac check scripts | done; running them is an owner action | 238976f | - |
 
@@ -44,18 +44,17 @@ Suites: iOS Simulator `xcodebuild test` 66 + 6 tests passed (worker run); macOS 
 1. `Preprocessor` uses high-quality (Lanczos5) resampling; 05 section 2 updated on main.
 2. Mac shows every camera mirrored in w1 (no position on macOS); revisit if the owner uses an iPhone as webcam.
 3. The temporary start panel (`awaitingStart`) stays until S0 lands in w2.
-4. The 21 MB visual-direction PNGs stay for the 12/2 review and are re-encoded to JPEG before `work/app` is merged.
+4. The visual-direction PNGs (21 MB) are re-encoded to JPEG in the local `work/app` history, and the B stills are removed from the tree (kept only in history), per the owner on 2026-11-29.
 5. `.gitignore`: `data/` scoped to the repo root (e42364b) so `ml/src/livescope_ml/data/` is tracked.
 
 ## Pending owner actions
 
 1. Create `app/Config/Signing.local.xcconfig` with `DEVELOPMENT_TEAM` (copy the `.example`).
 2. 12/2: install the stub build (`scripts/install-device.sh --stub`), send the HUD screenshot (SC1, gates R1; `stub-196` is ready if it fails).
-3. 12/2: pick or correct the visual direction (A or B); the stills have no real-app reference boards yet (house-style first-draft step), which the owner may ask for.
-4. 12/2: 6-12 rough demo-scene photos, with the expected ImageNet class for 3-4 of them (ADR-037, ADR-040).
-5. Approve rental R1 (<= 5 h, <= $6) after the 12/2 result.
-6. 12/5: real-model device check, Mac webcam check (`scripts/build-mac.sh`, open the app), unlabelled review sheets (~30 min).
-7. Approve merging `work/ml` and `work/app` into `main` (the conductor merges and pushes only after this).
+3. 12/2: 6-12 rough demo-scene photos, with the expected ImageNet class for 3-4 of them (ADR-037, ADR-040).
+4. Approve rental R1 (<= 5 h, <= $6) after the 12/2 result.
+5. 12/5: real-model device check, Mac webcam check (`scripts/build-mac.sh`, open the app), unlabelled review sheets (~30 min).
+6. Approve merging `work/ml` and `work/app` into `main` (the conductor merges and pushes only after this).
 
 ## Not run
 
