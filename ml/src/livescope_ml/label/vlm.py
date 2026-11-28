@@ -30,8 +30,20 @@ SCORE_MAX_TOKENS = 64
 MAX_LABEL_WORDS = 4
 
 
-def label_prompt(with_full_images: bool) -> str:
-    return LABEL_PROMPT_HEAD + (LABEL_PROMPT_FULL_IMAGES if with_full_images else "") + LABEL_PROMPT_TAIL
+MARKER_NOTE = ("\nThe red box is only a location marker we drew; it is not part of the photos. Describe what is inside"
+               " the box, never the box itself.")
+MARKER_LABEL = re.compile(r"\bred\b.*\b(square|box|rectangle|frame|outline|marker|border|highlight)|"
+                          r"\b(square|box|rectangle)\s+(marker|outline|overlay|highlight|border)\b")
+
+
+def label_prompt(with_full_images: bool, marker_note: bool = False) -> str:
+    prompt = LABEL_PROMPT_HEAD + (LABEL_PROMPT_FULL_IMAGES if with_full_images else "") + LABEL_PROMPT_TAIL
+    return prompt + MARKER_NOTE if marker_note else prompt
+
+
+def describes_marker(label: str) -> bool:
+    """True when the VLM labelled our red location box instead of the content."""
+    return bool(MARKER_LABEL.search(label))
 
 
 @dataclass(frozen=True)

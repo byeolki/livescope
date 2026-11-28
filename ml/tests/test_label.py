@@ -110,3 +110,32 @@ def test_grids_sizes_and_numbered_cells_follow_the_order():
     outlined = np.asarray(outline_mask(Image.new("RGB", (224, 224), (0, 0, 0)), active))
     red = (outlined[..., 0] > 200) & (outlined[..., 1] < 60)
     assert red[64, 64:128].all() and not red[0:60].any()
+
+
+def test_marker_labels_are_detected():
+    from livescope_ml.label.vlm import describes_marker
+
+    for text in ("red square marker", "red box outline", "small red square", "box outline"):
+        assert describes_marker(text)
+    for text in ("red apple", "red brick wall", "square tile", "zipper pull tab"):
+        assert not describes_marker(text)
+
+
+def test_relabel_pass_replaces_marker_labels(tmp_path):
+    from livescope_ml.label.pipeline import relabel_marker_features
+    from livescope_ml.label.vlm import MARKER_NOTE
+
+    (tmp_path / "grids").mkdir()
+    for f in (1, 2, 3):
+        Image.new("RGB", (8, 8)).save(tmp_path / "grids" / f"label-{f:05d}.jpg")
+    labels = {"1": {"label": "red square marker", "consistency": 5}, "2": {"label": "dog fur", "consistency": 4},
+              "3": {"label": "red box outline", "consistency": 5}}
+    (tmp_path / "labels.json").write_text(json.dumps({"summary": {}, "labels": labels}))
+    vlm = FakeVLM({"label-1": ['{"label": "bike wheel", "consistency": 4}'],
+                   "label-3": ['{"label": "red square box", "consistency": 5}']})
+    result = relabel_marker_features(vlm, np.zeros(4, dtype=int), tmp_path)
+    assert result["features"] == [1, 3] and all(p.endswith(MARKER_NOTE) for p in vlm.prompts[0])
+    updated = json.loads((tmp_path / "labels.json").read_text())["labels"]
+    assert updated["1"]["label"] == "bike wheel" and updated["1"]["relabelled"]
+    assert updated["2"]["label"] == "dog fur"
+    assert updated["3"]["label"] == ""  # still described the marker: no label

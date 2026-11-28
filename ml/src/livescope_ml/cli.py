@@ -406,6 +406,8 @@ def add_label_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--vllm-python", required=True, help="Python of the vLLM environment")
     p.add_argument("--model", required=True, help="local VLM directory (Qwen3-VL-8B-Instruct)")
     p.add_argument("--limit-features", type=int, default=None, help="only the first N eligible features (probe)")
+    p.add_argument("--relabel-markers", action="store_true",
+                   help="label: re-ask features labelled as the red marker; score: rescore only those")
     p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
     p.add_argument("--workers", type=int, default=16)
     p.add_argument("--seed", type=int, default=0)
@@ -439,6 +441,15 @@ def run_label(args: argparse.Namespace) -> int:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    if args.relabel_markers:
+        from livescope_ml.label.pipeline import eligible_features
+
+        _, groups_of = eligible_features(Path(args.stats))
+        vlm = SubprocessVLM(Path(args.vllm_python), Path(args.model), out / "vlm-relabel")
+        result = pipeline.relabel_marker_features(vlm, groups_of, out)
+        (out / "relabelled.json").write_text(json.dumps(result["features"]) + "\n")
+        print(json.dumps(result["summary"]), flush=True)
+        return 0
     sae = load_sae(Path(args.sae))
     features, groups_of, sources = _label_context(args)
     examples = pq.read_table(Path(args.stats) / "top_examples.parquet").to_pydict()
@@ -482,9 +493,10 @@ def run_score(args: argparse.Namespace) -> int:
     features = [f for f in features if f in labels]
     with (out / "pool.pkl").open("rb") as f:
         active_sets = pickle.load(f)
-    vlm = SubprocessVLM(Path(args.vllm_python), Path(args.model), out / "vlm-scores")
+    only = set(json.loads((out / "relabelled.json").read_text())) if args.relabel_markers else None
+    vlm = SubprocessVLM(Path(args.vllm_python), Path(args.model), out / ("vlm-rescores" if only else "vlm-scores"))
     summary = pipeline.run_scores(vlm, features, groups_of, labels, active_sets, sources,
-                                  grid_side(sae.config.input_size), out, args.seed)
+                                  grid_side(sae.config.input_size), out, args.seed, only=only)
     print(json.dumps(summary), flush=True)
     return 0
 

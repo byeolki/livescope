@@ -134,6 +134,39 @@ def write_label_inputs(features: list[int], groups_of: np.ndarray, examples: dic
     return requests
 
 
+def relabel_marker_features(vlm: VLM, groups_of: np.ndarray, out: Path) -> dict:
+    """Second pass for features whose label describes the red marker: same grids, prompt + marker note.
+    Updates labels.json in place (`relabelled: true`) and returns the pass summary."""
+    from livescope_ml.label.vlm import describes_marker
+
+    data = json.loads((out / "labels.json").read_text())
+    flagged = [int(f) for f, v in data["labels"].items() if v["label"] and describes_marker(v["label"])]
+    requests = []
+    for f in flagged:
+        images = [str(out / "grids" / f"label-{f:05d}.jpg")]
+        full = out / "grids" / f"full-{f:05d}.jpg"
+        if full.exists():
+            images.append(str(full))
+        requests.append(Request(f"label-{f}", tuple(images), label_prompt(full.exists(), marker_note=True),
+                                LABEL_MAX_TOKENS))
+    started = time.perf_counter()
+    result = generate_with_retry(vlm, requests, parse_label) if requests else None
+    still_marker = 0
+    for req in requests:
+        f = req.id.split("-")[1]
+        parsed = result.parsed.get(req.id)
+        if parsed and not describes_marker(parsed[0]):
+            data["labels"][f] = {"label": parsed[0], "consistency": parsed[1], "relabelled": True}
+        else:
+            still_marker += 1
+            data["labels"][f] = {"label": "", "consistency": None, "relabelled": True}
+    summary = {"flagged": len(flagged), "still_marker_or_failed": still_marker,
+               "seconds": time.perf_counter() - started}
+    data["relabel_summary"] = summary
+    (out / "labels.json").write_text(json.dumps(data, indent=1) + "\n")
+    return {"summary": summary, "features": flagged}
+
+
 def run_labels(vlm: VLM, requests: list[Request], out: Path) -> dict:
     started = time.perf_counter()
     result = generate_with_retry(vlm, requests, parse_label)
@@ -157,9 +190,11 @@ def _crop_for(ref: CropRef, out: Path, pool_crops: dict) -> Image.Image:
 
 
 def run_scores(vlm: VLM, features: list[int], groups_of: np.ndarray, labels: dict, active_sets: dict,
-               sources: dict[str, ImageSource], grid: int, out: Path, seed: int = 0) -> dict:
-    """Two scoring trials per labelled feature; writes confidence into scores.json."""
-    labelled = [f for f in features if labels[f]["label"]]
+               sources: dict[str, ImageSource], grid: int, out: Path, seed: int = 0,
+               only: set[int] | None = None) -> dict:
+    """Two scoring trials per labelled feature; writes confidence into scores.json. With `only`, scores just
+    those features and merges them into an existing scores.json."""
+    labelled = [f for f in features if labels[f]["label"] and (only is None or f in only)]
     by_group = defaultdict(list)
     for f in features:
         by_group[int(groups_of[f])].append(f)
@@ -206,10 +241,19 @@ def run_scores(vlm: VLM, features: list[int], groups_of: np.ndarray, labels: dic
         scores[f] = {"trials": per_trial, "confidence": confidence(per_trial)}
     for f in unscored:
         scores[f] = {"trials": [], "confidence": None}
+    if only is not None:
+        previous = json.loads((out / "scores.json").read_text())
+        merged = {int(k): v for k, v in previous["scores"].items()}
+        for f in only:
+            merged[f] = scores.get(f, {"trials": [], "confidence": None})
+        scores = merged
     summary = {"features": len(trials), "unscored": len(unscored), "requests": len(requests), "retried": result.retried,
                "failed": len(result.failed), "seconds": seconds, "req_per_s": len(requests) / max(seconds, 1e-9)}
+    name = "scores" if only is None else "scores-relabel"
+    if only is not None:
+        summary = {"pass": "relabel", **summary, "first_pass": previous["summary"]}
     (out / "scores.json").write_text(json.dumps({"summary": summary, "scores": scores}, indent=1) + "\n")
-    (out / "scores-raw.json").write_text(json.dumps(result.raw) + "\n")
+    (out / f"{name}-raw.json").write_text(json.dumps(result.raw) + "\n")
     return summary
 
 
