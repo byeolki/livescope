@@ -15,7 +15,7 @@ Check that labelling all 8,192 features with a VLM, plus scoring each label on h
 The bf16 weights take 17.5 GB (8,767,123,696 parameters, confirmed by the 2026-11-28 verification review), leaving ~12 GB of the 5090's 32 GB (https://techpowerup.com/review/nvidia-geforce-rtx-5090-founders-edition) for KV cache; prompts are short (< 500 tokens), so a batch of 128+ concurrent sequences fits.
 
 ## Workload
-Eligible features (not dead, not dense, >= 24 example images): assume 7,000 of 8,192 (upper bound 8,192).
+Eligible features (not dead, not dense, >= 24 example images; >= 28 after the review, see the addendum): assume 7,000 of 8,192 (upper bound 8,192).
 
 | Call | Image | Image tokens | Text in | Out | Calls |
 |-|-|-|-|-|-|
@@ -36,7 +36,7 @@ Totals: about 21,000 requests, 7,000 x 362 + 14,000 x 228 = **5.7M input tokens*
 At vast.ai RTX 5090 prices of roughly $0.49-1.12/h, median ~$0.78/h on 2026-11-10 (https://getdeploying.com/gpus/nvidia-rtx-5090): **$0.25-1.70** for labelling. R2 in total (<= 4 h) stays under $5.
 
 ## Quality controls built into the plan
-- Labels come from ranks 1-12; scoring uses ranks 13-24 and random negatives the labeller never saw, so a label that only fits the shown crops scores low. This follows detection scoring for text SAEs (https://arxiv.org/abs/2410.13928).
+- Labels come from ranks 1-12; scoring uses ranks 13-24 (13-28 after the review, see the addendum) and random negatives the labeller never saw, so a label that only fits the shown crops scores low. This follows detection scoring for text SAEs (https://arxiv.org/abs/2410.13928).
 - Thresholds (confidence >= 0.75, consistency >= 3) are calibrated against the owner's 50-feature review; see [03-ml-pipeline.md](../design/03-ml-pipeline.md) section 8.
 - Known weakness: VLM judges share the labeller's biases; the owner review is the real accuracy number (SC6), and similarity-based scores are only proxies (https://openreview.net/pdf/8956b38ea01928516e77935e2bfddc6ef8d85d4c.pdf).
 
@@ -51,6 +51,7 @@ Qwen3-VL-8B-Instruct via vLLM offline batch, temperature 0, in rental R2 right a
 ## Addendum after the design review (2026-11-28, conductor)
 
 The review round changed the scoring design (ADR-033) and added full-image grids for coarse features (ADR-026), so the workload grows:
+- Eligibility: not dead, not dense, at least 28 distinct example images (12 for labelling + 16 held-out positives from ranks 13-28).
 - Scoring: 16 crops per trial (8 held-out positives, 4 hard and 4 easy negatives) in a 512x512 grid of 128 px crops: 16 x 16 = 256 image tokens + ~110 text tokens, 2 trials per feature.
 - Labelling of G0 and G1 features (up to 2,048) adds a 512x512 grid of 4 outlined full images: +256 image tokens.
 - New totals on the same 7,000-feature basis: 7,000 x 362 + 2,048 x 256 + 14,000 x 366 = about **8.2M input tokens** (was 5.7M), output unchanged at ~0.35M.
