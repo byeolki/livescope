@@ -24,9 +24,11 @@ uv run livescope bundle --check "$ARTIFACTS/stub/FeatureCatalog"
 
 ## Runbook: rental R1 (vast.ai RTX 5090)
 
-R1 is one continuous session (<= 5 h, <= $6). It starts only after the owner approves the rental, after the
-12/2 SC1 device result, and after `uv run pytest -q` passes on the Mac. It trains layers 10 and 11 (layers 9, 10
-and 11, possibly at `--input-size 196`, if SC1 failed; ADR-039).
+One budget-capped session (ADR-044, ADR-045): total project spend <= $7.00, so vast.ai credit never drops below
+$1.29; the conductor's watchdog destroys the instance if the projection crosses $1.59, after 7 h, after 45 min of
+GPU utilisation < 10% (after a 40-min grace) or if the instance is stopped. Never `stop` an instance, only
+destroy it, and check `/tmp/livescope-watchdog/status.json` before every expensive step. The session runs R1
+(layers 10 and 11 trained together) and, if the projected spend allows, the R2 labelling in the same rental.
 
 ### 1. Rent (owner)
 
@@ -86,31 +88,29 @@ uv run --no-sync livescope stats --download --subset /workspace/data/oi/subset.c
 
 ### 4. First minutes: measure before the long runs
 
-Time exact CUDA BatchTopK and streaming throughput with a 2-minute run; read `tokens_per_s` in
-`metrics.jsonl` (spike B planning range: training >= 0.5M tokens/s compute-bound, extraction 3k-6k img/s and
-paced by JPEG decoding; if `tokens_per_s` is far below ~400k, raise `--workers` or check `htop` for decode-bound
-CPUs before starting):
+Time exact CUDA BatchTopK and backbone throughput, then a 2-minute streaming probe whose `tokens_per_s` in
+`metrics.jsonl` shows whether JPEG decoding keeps up (spike B planning range: training >= 0.5M tokens/s
+compute-bound, extraction 3k-6k img/s paced by decoding; if `tokens_per_s` is far below ~400k, raise
+`--workers` or check `htop` for decode-bound CPUs before starting):
 
 ```bash
-uv run --no-sync livescope train --coco /workspace/data/coco --layer 10 --out runs/probe --tokens 50000000 --max-seconds 120 --workers 16
-tail -n 3 runs/probe/metrics.jsonl
+uv run --no-sync python scripts/probe_cuda.py
+uv run --no-sync livescope train --coco /workspace/data/coco --layers 10 11 --out runs/probe --tokens 50000000 --max-seconds 120 --workers 28
+tail -n 2 runs/probe/L10/metrics.jsonl
 ```
 
-### 5. Train, evaluate and analyse each layer (~25-45 min per layer)
+### 5. Train both layers together, then evaluate and analyse each (ADR-044)
+
+`train --layers 10 11` runs the backbone once to block 11, keeps the same sampled patches from blocks 10 and 11,
+and trains one SAE per layer on the shared stream, so decoding and extraction are paid once. `scripts/r1.sh`
+then runs held-out extraction, eval (COCO held-out and 2,000 Open Images images), stats and crops on the
+5,000-image subset, SC9 (`causal`, 500 images) and SC12 (`zoom-check`, 200 images) for each layer:
 
 ```bash
-for L in 10 11; do
-  uv run --no-sync livescope extract --coco /workspace/data/coco --layer $L --out runs/heldout-L$L.npy
-  uv run --no-sync livescope extract --images /workspace/data/oi/images --subset /workspace/data/oi/subset.csv --limit 2000 --layer $L --out runs/oi-L$L.npy
-  uv run --no-sync livescope train --coco /workspace/data/coco --layer $L --out runs/L$L --tokens 200000000 --workers 16
-  uv run --no-sync livescope eval --run runs/L$L --held-out runs/heldout-L$L.npy --coco /workspace/data/coco
-  uv run --no-sync livescope eval --run runs/L$L --held-out runs/oi-L$L.npy --images /workspace/data/oi/images --out runs/L$L/metrics-openimages.json
-  uv run --no-sync livescope stats --sae runs/L$L --subset /workspace/data/oi/subset.csv --images /workspace/data/oi/images --out runs/L$L/stats
-  uv run --no-sync livescope crops --stats runs/L$L/stats --subset /workspace/data/oi/subset.csv --images /workspace/data/oi/images --out runs/L$L/crops
-  uv run --no-sync livescope causal --sae runs/L$L --stats runs/L$L/stats --subset /workspace/data/oi/subset.csv --images /workspace/data/oi/images --out runs/L$L/causal.json
-  uv run --no-sync livescope zoom-check --sae runs/L$L --stats runs/L$L/stats --subset /workspace/data/oi/subset.csv --images /workspace/data/oi/images --metrics runs/L$L/metrics.json --out runs/L$L/zoom.json
-done
+tmux new -s r1 'bash scripts/r1.sh 2>&1 | tee runs/r1.log'
 ```
+
+(If SC1 failed on the device and ADR-039 applies, add layer 9 and `--input-size 196` to the `train` line.)
 
 `metrics.json` holds EV per level, L0 total and per group, per-group active counts and slot overflow, dead and
 dense fractions and SC13. If any group's `overflow_mass_share` exceeds 0.05, propose new slot counts (that
@@ -118,16 +118,21 @@ group's `active_p95`, total <= 48) to the conductor before the interim bundle (c
 
 ### 6. Copy back and destroy (~5-10 min)
 
+Pack only the small outputs (weights, configs, metrics, causal, zoom, stats, crops, logs); datasets and the
+held-out `.npy` activations stay on the rental:
+
 ```bash
-# on the rental: pack the small outputs (no datasets, no activations)
-cd /workspace/ml && tar czf r1-results.tgz runs/L*/sae.safetensors runs/L*/config.json runs/L*/train_config.json \
-  runs/L*/metrics.jsonl runs/L*/metrics*.json runs/L*/tokens_since_fired.pt runs/L*/causal.json runs/L*/zoom.json \
-  runs/L*/stats runs/L*/crops
-# on the Mac
-mkdir -p ml/runs/r1 && scp -P $PORT root@$HOST:/workspace/ml/r1-results.tgz ml/runs/r1/ && tar xzf ml/runs/r1/r1-results.tgz -C ml/runs/r1
+cd /workspace/ml && tar czf r1-results.tgz --exclude='*.npy' --exclude='ckpt-*' -C runs r1 && ls -lh r1-results.tgz
 ```
 
-Then the owner destroys the instance (`vastai destroy instance <id>`) and confirms it no longer bills.
+```bash
+# on the Mac
+mkdir -p ml/runs && scp -P $PORT root@$HOST:/workspace/ml/r1-results.tgz ml/runs/ && tar xzf ml/runs/r1-results.tgz -C ml/runs
+scp -P $PORT root@$HOST:/workspace/data/oi/subset.csv ml/runs/r1/
+vastai destroy instance $INSTANCE_ID -y && vastai show instances
+```
+
+The instance is destroyed (never stopped) as soon as the copy is verified; `vastai show instances` must be empty.
 
 ### 7. Mac-side steps (after copy-back, ~20 min per layer)
 
@@ -137,7 +142,7 @@ Core ML conversion, prediction and `MLComputePlan` need macOS, so these run on t
 cd ml
 ARTIFACTS="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/artifacts"
 for L in 10 11; do
-  RUN=runs/r1/runs/L$L
+  RUN=runs/r1/L$L
   nice -n 10 uv run livescope export --sae $RUN --out "$ARTIFACTS/r1-L$L"
   nice -n 10 uv run livescope export --parity "$ARTIFACTS/r1-L$L"
   nice -n 10 uv run livescope demo-image --sae $RUN --stats $RUN/stats --images .cache/owner-photos --limit 5 --level all --out "$ARTIFACTS/r1-L$L/demo-images"

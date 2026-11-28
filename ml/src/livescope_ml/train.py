@@ -79,63 +79,91 @@ def group_l0(z: torch.Tensor, sae: MatryoshkaBatchTopKSAE) -> list[float]:
     return [float(active[:, s:e].sum(1).float().mean()) for s, e in sae.config.group_ranges]
 
 
-def train(sae: MatryoshkaBatchTopKSAE, batches: Iterator[torch.Tensor], config: TrainConfig, run_dir: Path,
-          device: torch.device, max_seconds: float | None = None) -> dict:
-    """Trains in place on raw-space token batches (normalised here with the SAE's fitted mu and c)."""
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "train_config.json").write_text(json.dumps(to_json_dict(config), indent=1) + "\n")
-    sae = sae.to(device).train()
-    torch.backends.cuda.matmul.allow_tf32 = True
-    opt = torch.optim.Adam(sae.parameters(), lr=config.lr, betas=(0.9, 0.999))
-    dead = DeadTracker(sae.config.d_sae, config.dead_window_tokens, device)
-    theta = ThresholdEstimator(config.theta_window_steps)
-    log_path = run_dir / "metrics.jsonl"
-    started = time.perf_counter()
-    window_start, window_tokens = started, 0
-    step = 0
-    for step in range(config.steps):
-        x = next(batches).to(device, non_blocking=True)
-        for group in opt.param_groups:
+class Trainer:
+    """One SAE's optimiser, schedule, dead tracker, theta estimate, metrics log and checkpoints."""
+
+    def __init__(self, sae: MatryoshkaBatchTopKSAE, config: TrainConfig, run_dir: Path, device: torch.device):
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "train_config.json").write_text(json.dumps(to_json_dict(config), indent=1) + "\n")
+        self.sae, self.config, self.run_dir, self.device = sae.to(device).train(), config, run_dir, device
+        self.opt = torch.optim.Adam(sae.parameters(), lr=config.lr, betas=(0.9, 0.999))
+        self.dead = DeadTracker(sae.config.d_sae, config.dead_window_tokens, device)
+        self.theta = ThresholdEstimator(config.theta_window_steps)
+        self.window_start, self.window_tokens = time.perf_counter(), 0
+        self.steps_done = 0
+
+    def step(self, step: int, x: torch.Tensor, force_log: bool = False) -> None:
+        sae, config = self.sae, self.config
+        for group in self.opt.param_groups:
             group["lr"] = lr_at(step, config)
-        result = matryoshka_step(sae, sae.normalize(x), dead.dead_mask(), config.aux_coef)
-        opt.zero_grad(set_to_none=True)
+        result = matryoshka_step(sae, sae.normalize(x), self.dead.dead_mask(), config.aux_coef)
+        self.opt.zero_grad(set_to_none=True)
         result.loss.backward()
         sae.project_decoder_grad()
         torch.nn.utils.clip_grad_norm_(sae.parameters(), config.grad_clip)
-        opt.step()
+        self.opt.step()
         sae.normalize_decoder()
-        dead.update(result.z)
-        theta.update(result.z)
-        window_tokens += x.shape[0]
-
+        self.dead.update(result.z)
+        self.theta.update(result.z)
+        self.window_tokens += x.shape[0]
+        self.steps_done = step + 1
         last = step == config.steps - 1
-        out_of_time = max_seconds is not None and time.perf_counter() - started > max_seconds
-        if step % config.log_every == 0 or last or out_of_time:
-            now = time.perf_counter()
-            dead_mask = dead.dead_mask()
-            record = {
-                "step": step, "tokens": (step + 1) * config.batch_size, "loss": float(result.loss.detach()),
-                "nmse": result.nmse, "aux": result.aux,
-                "l0": float((result.z > 0).sum(1).float().mean()), "l0_group": group_l0(result.z, sae),
-                "dead": float(dead_mask.float().mean()),
-                "dead_group": [float(dead_mask[s:e].float().mean()) for s, e in sae.config.group_ranges],
-                "theta": theta.value, "lr": lr_at(step, config),
-                "tokens_per_s": window_tokens / max(now - window_start, 1e-9),
-                "gpu_mem_gb": torch.cuda.max_memory_allocated() / 2**30 if device.type == "cuda" else None,
-            }
-            with log_path.open("a") as f:
-                f.write(json.dumps(record) + "\n")
-            window_start, window_tokens = now, 0
+        if step % config.log_every == 0 or last or force_log:
+            self._log(step, result)
         if (step + 1) % config.checkpoint_every == 0 and not last:
-            _checkpoint(sae, theta, run_dir, step + 1, config.keep_checkpoints)
+            _checkpoint(sae, self.theta, self.run_dir, step + 1, config.keep_checkpoints)
+
+    def _log(self, step: int, result: StepResult) -> None:
+        now = time.perf_counter()
+        dead_mask = self.dead.dead_mask()
+        ranges = self.sae.config.group_ranges
+        record = {
+            "step": step, "tokens": (step + 1) * self.config.batch_size, "loss": float(result.loss.detach()),
+            "nmse": result.nmse, "aux": result.aux,
+            "l0": float((result.z > 0).sum(1).float().mean()), "l0_group": group_l0(result.z, self.sae),
+            "dead": float(dead_mask.float().mean()),
+            "dead_group": [float(dead_mask[s:e].float().mean()) for s, e in ranges],
+            "theta": self.theta.value, "lr": lr_at(step, self.config),
+            "tokens_per_s": self.window_tokens / max(now - self.window_start, 1e-9),
+            "gpu_mem_gb": torch.cuda.max_memory_allocated() / 2**30 if self.device.type == "cuda" else None,
+        }
+        with (self.run_dir / "metrics.jsonl").open("a") as f:
+            f.write(json.dumps(record) + "\n")
+        self.window_start, self.window_tokens = now, 0
+
+    def finish(self, seconds: float) -> dict:
+        sae = self.sae
+        sae.theta.fill_(self.theta.value)
+        sae.eval()
+        sid = save_sae(sae, self.run_dir, {"train": to_json_dict(self.config), "steps_done": self.steps_done,
+                                           "train_seconds": seconds})
+        torch.save(self.dead.since.cpu(), self.run_dir / "tokens_since_fired.pt")
+        return {"sae_id": sid, "steps": self.steps_done, "seconds": seconds, "theta": self.theta.value}
+
+
+def train_many(saes: list[MatryoshkaBatchTopKSAE], batches: Iterator[torch.Tensor], config: TrainConfig,
+               run_dirs: list[Path], device: torch.device, max_seconds: float | None = None) -> list[dict]:
+    """Trains several SAEs on one stream whose batches concatenate their inputs along the last dim
+    (e.g. layers 10 and 11 from one backbone pass): SAE i reads columns [i*d_in, (i+1)*d_in)."""
+    torch.backends.cuda.matmul.allow_tf32 = True
+    trainers = [Trainer(sae, config, run_dir, device) for sae, run_dir in zip(saes, run_dirs)]
+    started = time.perf_counter()
+    for step in range(config.steps):
+        x = next(batches).to(device, non_blocking=True)
+        out_of_time = max_seconds is not None and time.perf_counter() - started > max_seconds
+        for i, trainer in enumerate(trainers):
+            d = trainer.sae.config.d_in
+            trainer.step(step, x[:, i * d:(i + 1) * d], force_log=out_of_time)
         if out_of_time:
             break
+    seconds = time.perf_counter() - started
+    return [trainer.finish(seconds) for trainer in trainers]
 
-    sae.theta.fill_(theta.value)
-    sae.eval()
-    sid = save_sae(sae, run_dir, {"train": to_json_dict(config), "steps_done": step + 1})
-    torch.save(dead.since.cpu(), run_dir / "tokens_since_fired.pt")
-    return {"sae_id": sid, "steps": step + 1, "seconds": time.perf_counter() - started, "theta": theta.value}
+
+def train(sae: MatryoshkaBatchTopKSAE, batches: Iterator[torch.Tensor], config: TrainConfig, run_dir: Path,
+          device: torch.device, max_seconds: float | None = None) -> dict:
+    """Trains in place on raw-space token batches (normalised here with the SAE's fitted mu and c)."""
+    return train_many([sae], batches, config, [run_dir], device, max_seconds)[0]
 
 
 def _checkpoint(sae: MatryoshkaBatchTopKSAE, theta: ThresholdEstimator, run_dir: Path, step: int, keep: int) -> None:

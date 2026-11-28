@@ -59,3 +59,31 @@ def test_extract_from_image_folder(coco_root, tmp_path, classifier):
                  "--device", "cpu", "--workers", "0"]) == 0
     assert np.load(out).shape == (3 * 256, 384)
     assert main(["extract", "--coco", str(coco_root), "--images", str(coco_root), "--out", str(out)]) == 2
+
+
+def test_train_two_layers_from_one_pass(coco_root, tmp_path, classifier):
+    import torch
+
+    from livescope_ml.checkpoint import load_sae
+
+    out = tmp_path / "multi"
+    assert main(["train", "--coco", str(coco_root), "--device", "cpu", "--workers", "0", "--held-out-count", "2",
+                 "--layers", "10", "11", "--out", str(out), "--tokens", "1024", "--batch-size", "256",
+                 "--buffer-tokens", "512", "--norm-tokens", "512"]) == 0
+    a, b = load_sae(out / "L10"), load_sae(out / "L11")
+    assert a.config.layer == 10 and b.config.layer == 11
+    assert not torch.allclose(a.norm_mu, b.norm_mu)  # each SAE normalised on its own layer's tokens
+    assert (out / "L10" / "metrics.jsonl").exists() and (out / "L11" / "tokens_since_fired.pt").exists()
+
+
+def test_forward_layers_matches_single_layer_passes(classifier):
+    import torch
+
+    from livescope_ml.backbone import Backbone
+    from livescope_ml.synthetic import generated_images
+
+    images = generated_images()[:2]
+    with torch.no_grad():
+        r10, r11 = Backbone(classifier, 11).forward_layers(images, (10, 11))
+        assert torch.equal(r10, Backbone(classifier, 10)(images))
+        assert torch.equal(r11, Backbone(classifier, 11)(images))

@@ -22,6 +22,7 @@ class StreamConfig:
     views_per_forward: int = 64
     workers: int = 16
     seed: int = 0
+    layers: tuple[int, ...] = ()  # empty: the backbone's own read layer; else tokens concatenate these layers
 
 
 def encode_token_ids(epoch: torch.Tensor, image: torch.Tensor, patch: torch.Tensor) -> torch.Tensor:
@@ -48,7 +49,11 @@ class TokenProducer:
     def _tokens(self, views, patches, index, epoch):
         views = views.to(self.device, non_blocking=True)
         with torch.autocast(self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda"):
-            residual = self.backbone(views)
+            if self.config.layers:
+                residuals = self.backbone.forward_layers(views, self.config.layers)
+                residual = torch.cat(residuals, dim=-1)
+            else:
+                residual = self.backbone(views)
         rows = residual[:, N_PREFIX:].float()
         patches = patches.to(self.device)
         picked = torch.gather(rows, 1, patches.unsqueeze(-1).expand(-1, -1, rows.shape[-1]))

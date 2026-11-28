@@ -443,6 +443,8 @@ def add_train_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--buffer-tokens", type=int, default=4_000_000, help="shuffle buffer size in tokens")
     p.add_argument("--norm-tokens", type=int, default=1_000_000, help="tokens used to fit the normalisation")
     p.add_argument("--max-seconds", type=float, default=None, help="stop early after this many seconds")
+    p.add_argument("--layers", type=int, nargs="+",
+                   help="train one SAE per layer from one shared backbone pass; writes <out>/L<layer>/")
     add_common_model_args(p)
 
 
@@ -455,21 +457,29 @@ def run_train(args: argparse.Namespace) -> int:
     from livescope_ml.data.coco import list_coco
     from livescope_ml.sae import MatryoshkaBatchTopKSAE
     from livescope_ml.stream import StreamConfig, activation_stream, collect_tokens
-    from livescope_ml.train import train
+    from livescope_ml.train import train_many
 
     device = _device(args.device)
-    config = TrainConfig(sae=SAEConfig(layer=args.layer, input_size=args.input_size), tokens=args.tokens,
-                         batch_size=args.batch_size, seed=args.seed)
+    layers = tuple(args.layers) if args.layers else (args.layer,)
+    configs = [TrainConfig(sae=SAEConfig(layer=layer, input_size=args.input_size), tokens=args.tokens,
+                           batch_size=args.batch_size, seed=args.seed) for layer in layers]
     stream_config = StreamConfig(buffer_tokens=args.buffer_tokens, batch_tokens=args.batch_size,
-                                 workers=args.workers, seed=args.seed)
+                                 workers=args.workers, seed=args.seed, layers=layers if args.layers else ())
     listing = list_coco(Path(args.coco), seed=args.seed, held_out_count=args.held_out_count)
-    backbone = Backbone(load_classifier(), args.layer, args.input_size)
+    backbone = Backbone(load_classifier(), max(layers), args.input_size)
     buffer = activation_stream(backbone, listing.train, stream_config, device)
-    sae = MatryoshkaBatchTopKSAE(config.sae, seed=args.seed)
-    fit_normalisation(sae, collect_tokens(buffer, args.norm_tokens).cpu())
+    norm_tokens = collect_tokens(buffer, args.norm_tokens).cpu()
+    saes = []
+    for i, config in enumerate(configs):
+        sae = MatryoshkaBatchTopKSAE(config.sae, seed=args.seed + i)
+        d = config.sae.d_in
+        fit_normalisation(sae, norm_tokens[:, i * d:(i + 1) * d])
+        saes.append(sae)
+    out = Path(args.out)
+    run_dirs = [out / f"L{layer}" for layer in layers] if args.layers else [out]
     batches = (tokens for tokens, _ in buffer)
-    summary = train(sae, batches, config, Path(args.out), device, max_seconds=args.max_seconds)
-    print(json.dumps(summary, indent=1))
+    summaries = train_many(saes, batches, configs[0], run_dirs, device, max_seconds=args.max_seconds)
+    print(json.dumps(dict(zip(map(str, run_dirs), summaries)), indent=1))
     return 0
 
 
