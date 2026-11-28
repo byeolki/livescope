@@ -59,7 +59,8 @@ class TokenProducer:
 
 class ShuffleBuffer:
     """Ring buffer of `capacity` tokens served in a random permutation of slots; each served slot is refilled
-    with fresh tokens. Within one permutation (a fill cycle) every slot, hence every token, is served once."""
+    with fresh tokens. Within one permutation (a fill cycle) every slot, hence every token, is served once.
+    Tokens are stored in fp16 (4M tokens = 3.1 GB) and served as fp32."""
 
     def __init__(self, chunks: Iterator[tuple[torch.Tensor, torch.Tensor]], capacity: int, batch: int, seed: int,
                  device: torch.device):
@@ -83,7 +84,7 @@ class ShuffleBuffer:
             chunk = next(self.chunks)
             self.pending.append(chunk)
             self.pending_count += chunk[0].shape[0]
-        tokens = torch.cat([c[0] for c in self.pending])
+        tokens = torch.cat([c[0] for c in self.pending]).half()
         ids = torch.cat([c[1] for c in self.pending])
         rest_t, rest_i = tokens[n:], ids[n:]
         self.pending = [(rest_t, rest_i)] if rest_t.shape[0] else []
@@ -96,7 +97,7 @@ class ShuffleBuffer:
             self._new_permutation()
         slots = self.order[self.cursor:self.cursor + self.batch]
         self.cursor += self.batch
-        batch_tokens, batch_ids = self.tokens[slots].clone(), self.ids[slots].clone()
+        batch_tokens, batch_ids = self.tokens[slots].float(), self.ids[slots].clone()
         fresh_t, fresh_i = self._take(self.batch)
         self.tokens[slots], self.ids[slots] = fresh_t, fresh_i
         return batch_tokens, batch_ids
