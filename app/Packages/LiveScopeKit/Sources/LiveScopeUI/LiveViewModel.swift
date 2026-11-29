@@ -793,8 +793,9 @@ public final class LiveViewModel {
         default:
             break
         }
+        // The recorded analysis belongs to the fixture frame, not to whichever sample photo is bundled first.
         let fixture = FixtureContent.load(
-            analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
+            analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.fixtureAnalysisURL?.deletingLastPathComponent().appending(path: "frame.jpg"),
             catalogDirectory: configuration.fixtureCatalogDirectory)
         content = fixture?.content(for: state, samplePhotos: content.samplePhotos, showsHUD: configuration.showsHUD)
             ?? FixtureContent.content(for: state, samplePhotos: content.samplePhotos, rail: content.rail, showsHUD: configuration.showsHUD)
