@@ -86,3 +86,24 @@ def test_demo_image_runs_from_the_set_catalog_and_a_single_photo(tmp_path):
     assert main(["demo-image", "--sae", str(stub), "--images", str(photo), "--level", "fine", "--out", str(out),
                  "--device", "cpu", "--workers", "0"]) == 0
     assert (out / "photo-fine.png").exists()
+
+
+def test_gallery_renders_levels_ablation_index_and_credits(tmp_path):
+    from livescope_ml.data.openimages import CC_BY_2, ImageRecord, Subset, write_subset_csv
+    from livescope_ml.gallery import NO_WARRANTY
+    from livescope_ml.synthetic import generated_images, to_pil
+    from tests.stubset import stub_dir
+
+    photo = tmp_path / "abcdef0123456789.jpg"
+    to_pil(generated_images(300, seed=3)[2]).save(photo, quality=90)
+    subset = tmp_path / "subset.csv"
+    write_subset_csv(Subset(stats=[ImageRecord("abcdef0123456789", "Ann", "https://a.example", "https://o.example",
+                                               CC_BY_2)], causal=[]), subset)
+    out = tmp_path / "gallery"
+    assert main(["gallery", "--set", str(stub_dir()), "--photo", f"rings={photo}", "--ablate", "rings=#6",
+                 "--subset", str(subset), "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.glob("*.jpg")) == [
+        "rings-coarse.jpg", "rings-fine-ablate-stub-feature-6.jpg", "rings-fine.jpg", "rings-mid.jpg"]
+    credits = (out / "ATTRIBUTION.md").read_text()
+    assert "Ann" in credits and "https://o.example" in credits and NO_WARRANTY in credits and "Changes" in credits
+    assert "rings-fine-ablate-stub-feature-6.jpg" in (out / "index.md").read_text()

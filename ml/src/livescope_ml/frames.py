@@ -43,8 +43,10 @@ class FeatureTable:
                    groups_of=np.array([f["group"] for f in features]), labels=tuple(f["label"] for f in features),
                    shown=shown)
 
-    def name(self, feature: int) -> str:
+    def name(self, feature: int, max_label: int = 40) -> str:
         label = self.labels[feature] if self.labels else ""
+        if len(label) > max_label:
+            label = label[: max_label - 1] + "…"
         return f"{label} (#{feature})" if label else f"Feature #{feature}"
 
     @classmethod

@@ -18,7 +18,8 @@ TINT_ALPHA = 0.45
 
 
 def render(frame: Frame, table: FeatureTable, level: Level, tail: torch.nn.Module, decoder_raw: torch.Tensor,
-           classes: list[str], dense: torch.Tensor) -> Image.Image:
+           classes: list[str], dense: torch.Tensor, ablate: int | None = None) -> Image.Image:
+    """`ablate` overrides the ablated feature (default: the strongest rail feature at this level)."""
     z = frame.z.numpy()
     scores = slot_scores(frame.slot_ids, frame.slot_values, table.scale, z.shape[1])
     rail = build_rail(scores, table.groups_of, table.eligible, level)
@@ -46,10 +47,11 @@ def render(frame: Frame, table: FeatureTable, level: Level, tail: torch.nn.Modul
     for slot, f in enumerate(rail.features):
         draw.rectangle((x, y + 2, x + 12, y + 14), fill=PALETTE[slot])
         tag = " (reserved)" if rail.reserved[slot] else ""
-        draw.text((x + 20, y), f"{table.name(f)[:34]}  G{table.groups_of[f]}  {scores[f]:.3f}{tag}", fill=(20, 20, 20))
+        draw.text((x + 20, y), f"{table.name(f, max_label=26)}  G{table.groups_of[f]}  {scores[f]:.3f}{tag}", fill=(20, 20, 20))
         y += 20
-    if rail.features:
-        batch = causal_batch(frame.residual, frame.z, decoder_raw, dense, seed=0, feature=rail.features[0])
+    if rail.features or ablate is not None:
+        feature = rail.features[0] if ablate is None else ablate
+        batch = causal_batch(frame.residual, frame.z, decoder_raw, dense, seed=0, feature=feature)
         with torch.no_grad():
             probs = torch.softmax(tail(batch.residual).float(), -1)
         control = table.name(batch.control) if batch.control is not None else "a random direction"
