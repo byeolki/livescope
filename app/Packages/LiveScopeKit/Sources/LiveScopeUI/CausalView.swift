@@ -205,8 +205,10 @@ struct ReadoutRow: View {
         (emphasis == .primary ? Palette.primaryText : Palette.secondaryText).resolve(scheme)
     }
 
+    /// The change at the shown precision; a change that rounds to zero reads "+0.00", never "−0.00".
     static func changeText(_ delta: Float) -> String {
-        String(format: "%@%.2f", delta < 0 ? "−" : "+", abs(delta))
+        let shown = (delta * 100).rounded() / 100
+        return String(format: "%@%.2f", shown < 0 ? "−" : "+", abs(shown))
     }
 }
 

@@ -55,5 +55,6 @@ struct CausalSnapshotTests {
     @Test func `the change shows a sign and two decimals`() {
         #expect(ReadoutRow.changeText(-0.612) == "−0.61")
         #expect(ReadoutRow.changeText(0.004) == "+0.00")
+        #expect(ReadoutRow.changeText(-0.004) == "+0.00")
     }
 }
