@@ -227,6 +227,7 @@ struct PrimaryButton: View {
             .lineLimit(2)
             .multilineTextAlignment(.center)
             .padding(.horizontal, Tokens.Space.m)
+            .padding(.vertical, Tokens.Space.xxs)
             .frame(minHeight: Tokens.Control.minimumTapTarget)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.primaryFill))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
