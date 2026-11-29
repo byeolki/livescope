@@ -12,5 +12,6 @@ done
 cp /tmp/livescope-shots-v2/*.png public/shots/
 cp /System/Library/Fonts/SFNSMono.ttf public/fonts/
 cp "$ML/ml/results/numbers.json" src/data/numbers.json
+cp /tmp/livescope-qa/video/3AblationFrozen.json src/data/ablation-take.json
 shasum -a 256 src/data/numbers.json
 ./tools/extract-stills.sh

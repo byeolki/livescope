@@ -1,0 +1,16 @@
+{
+  "clip": "3AblationFrozen.mp4",
+  "recorded": "2026-11-29, iPhone 16 Pro simulator (iOS 26.5), dark, -livescopeDemo (default settings, no HUD), real layer-11 set 4addb00fe6ff",
+  "path": "S1 sample mode on the dog at Fine -> tap the rail's 'dog nose' (Spotlight; callout 'Strongest at patch 135: dog nose, 0.70') -> tap that patch (S2, patch 9·7) -> Ablate 'dog nose' in the FINE · 8K group -> S5 frozen",
+  "feature": {"id": 4432, "label": "dog nose", "level": "Fine"},
+  "control": {"kind": "matched", "id": 470},
+  "classes": ["American Staffordshire terrier", "boxer", "Staffordshire bullterrier"],
+  "rows": {
+    "original": [0.59, 0.31, 0.05],
+    "without_feature": [0.81, 0.08, 0.07],
+    "without_control": [0.59, 0.32, 0.04]
+  },
+  "top_class_change": {"without_feature": 0.22, "without_control": -0.00},
+  "gallery_python": {"original": {"terrier": 0.60, "boxer": 0.30}, "without_4432": {"terrier": 0.80, "boxer": 0.09}, "control": {"id": 486, "label": "yellow maple leaf", "terrier": 0.59, "boxer": 0.31}},
+  "comparison": "All shown values are within 0.02 of the Python gallery. The control differs: the app picks #470, the gallery #486 (both are matched controls; the picker's mass/spread choice is a near-tie, as in the w3 T1 acceptance)."
+}

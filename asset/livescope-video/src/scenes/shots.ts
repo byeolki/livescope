@@ -3,6 +3,7 @@
 // simulator recordings (events measured from their frame timestamps, see the report).
 
 import type { CamKey } from "../camera";
+import { ABLATION } from "../data/ablation";
 import { sec } from "../look";
 import type { Line, ShotSpec } from "../Shot";
 
@@ -28,18 +29,21 @@ const MID = 104;
 const LEFT = 120;
 const RIGHT = 1800;
 
-/** Cold open: "dog nose" (#1029, Fine) removed on the frozen dog frame; the control row does not move. */
+/** Cold open: "dog nose" (#4432, Fine) removed on the frozen dog frame; the control row barely moves. */
 export const COLD_OPEN: ShotSpec = {
   notes: simulator(600, "left"),
+  // In the take S5 opens at 19.4 s; it stays frozen until 25.5 s.
   layers: [
-    { source: clip("3AblationFrozen", 10.6), from: 0, until: 195 },
-    { source: still("ablation-frozen"), from: 195, until: 600 },
+    { source: clip("3AblationFrozen", 18.0), from: 0, until: 222 },
+    { source: still("ablation-frozen"), from: 222, until: 600 },
   ],
-  camera: [fullRight(0), fullRight(50), near(110, 1990, 0.72, 1460), near(300, 1990, 0.72, 1460), near(350, 2110, 0.72, 1460), near(530, 2110, 0.72, 1460), fullRight(600)],
+  camera: [fullRight(0), fullRight(110), near(170, 1990, 0.72, 1420), near(320, 1990, 0.72, 1420), near(370, 2110, 0.72, 1420), near(530, 2110, 0.72, 1420), fullRight(600)],
   lines: [
     { at: 10, until: 150, x: LEFT, y: 360, size: 130, children: "Remove one\nfeature." },
-    { at: 160, until: 300, x: LEFT, y: 330, size: MID, children: "Without\n\"dog nose\",\nthe answer\nshifts." },
-    { at: 350, until: 525, x: LEFT, y: 330, size: MID, children: "Without a\ncomparable\nfeature,\nnothing moves." },
+    { at: 175, until: 330, x: LEFT, y: 300, size: MID, children: `Without\n"${ABLATION.feature}",\n${ABLATION.watchedClass} drops:` },
+    { at: 190, until: 330, x: LEFT, y: 670, size: 84, mono: true, weight: 500, children: ABLATION.withoutFeature },
+    { at: 375, until: 525, x: LEFT, y: 300, size: MID, children: `Without a\ncomparable\nfeature:` },
+    { at: 390, until: 525, x: LEFT, y: 670, size: 84, mono: true, weight: 500, children: ABLATION.withoutControl },
   ],
 };
 
@@ -92,16 +96,21 @@ export const INSPECTOR: ShotSpec = {
   ],
 };
 
-/** The causal view in full: frozen, Go live, frozen again; the control explained once. */
+/** The causal view in full on the same take: find "dog nose", open its patch, ablate it at Fine, read the control. */
 export const CAUSAL: ShotSpec = {
-  notes: simulator(390, "left"),
-  layers: [{ source: clip("4GoLive", 5.0), from: 0, until: 390 }],
-  camera: [fullRight(0), fullRight(40), near(110, 640, 0.75, 1360), near(250, 640, 0.75, 1360), near(300, 2330, 0.8, 1390), near(390, 2330, 0.8, 1390)],
+  notes: simulator(474, "left"),
+  // In the take: Spotlight 10.21 s, inspector 13.19 s, Fine group 17.3-18.4 s, S5 19.4 s (clip starts at 9.6 s).
+  layers: [{ source: clip("3AblationFrozen", 9.6), from: 0, until: 474 }],
+  camera: [
+    fullRight(0), fullRight(16), near(60, 760, 0.7, 1390), near(100, 760, 0.7, 1390),
+    near(150, 2050, 0.7, 1390), near(270, 2050, 0.7, 1390),
+    fullRight(310), near(350, 1990, 0.72, 1420), near(390, 1990, 0.72, 1420), near(420, 2110, 0.72, 1420), near(474, 2110, 0.72, 1420),
+  ],
   lines: [
-    { at: 20, until: 130, x: LEFT, y: 360, size: MID, children: "One feature,\nsubtracted\nexactly." },
-    // Go live is pressed at 10.0 s in the take, 5.0 s into this layer.
-    { at: 150, until: 260, x: LEFT, y: 380, size: MID, children: "Go live:\nevery frame." },
-    { at: 290, until: 385, x: LEFT, y: 330, size: MID, children: "Control:\nsame size,\nsame spread." },
+    { at: 20, until: 105, x: LEFT, y: 380, size: MID, children: `Tap "${ABLATION.feature}":\nwhere it fires.` },
+    { at: 120, until: 280, x: LEFT, y: 340, size: MID, children: "Open the patch,\nablate it\nat Fine." },
+    { at: 300, until: 395, x: LEFT, y: 340, size: MID, children: "One feature,\nsubtracted\nexactly." },
+    { at: 405, until: 470, x: LEFT, y: 330, size: MID, children: "Control:\nsame size,\nsame spread." },
   ],
 };
 
