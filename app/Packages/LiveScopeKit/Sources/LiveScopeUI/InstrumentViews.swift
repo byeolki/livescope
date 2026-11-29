@@ -259,3 +259,26 @@ struct QuietButton: View {
     }
 }
 
+/// The phone layout laid out at its design size and scaled uniformly to fill a larger window (the Mac app's
+/// fixed-aspect window), so a bigger window enlarges the instrument instead of leaving its chrome small and the
+/// panel empty.
+public struct PhoneScaledLayout<Content: View>: View {
+    let designSize: CGSize
+    let content: Content
+
+    public init(designSize: CGSize, @ViewBuilder content: () -> Content) {
+        self.designSize = designSize
+        self.content = content()
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let scale = max(min(proxy.size.width / designSize.width, proxy.size.height / designSize.height), 1)
+            content
+                .frame(width: designSize.width, height: designSize.height)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: designSize.width * scale, height: designSize.height * scale, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
