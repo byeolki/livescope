@@ -30,16 +30,16 @@ const RIGHT = 1800;
 
 /** Cold open: "dog nose" (#1029, Fine) removed on the frozen dog frame; the control row does not move. */
 export const COLD_OPEN: ShotSpec = {
-  notes: simulator(660, "left"),
+  notes: simulator(600, "left"),
   layers: [
     { source: clip("3AblationFrozen", 10.6), from: 0, until: 195 },
-    { source: still("ablation-frozen"), from: 195, until: 660 },
+    { source: still("ablation-frozen"), from: 195, until: 600 },
   ],
-  camera: [fullRight(0), fullRight(50), near(110, 1990, 0.72, 1460), near(300, 1990, 0.72, 1460), near(350, 2110, 0.72, 1460), near(540, 2110, 0.72, 1460), fullRight(610), fullRight(660)],
+  camera: [fullRight(0), fullRight(50), near(110, 1990, 0.72, 1460), near(300, 1990, 0.72, 1460), near(350, 2110, 0.72, 1460), near(530, 2110, 0.72, 1460), fullRight(600)],
   lines: [
-    { at: 10, until: 150, x: LEFT, y: 340, size: BIG, children: "Remove one\nfeature." },
+    { at: 10, until: 150, x: LEFT, y: 360, size: 130, children: "Remove one\nfeature." },
     { at: 160, until: 300, x: LEFT, y: 330, size: MID, children: "Without\n\"dog nose\",\nthe answer\nshifts." },
-    { at: 350, until: 560, x: LEFT, y: 330, size: MID, children: "Without a\ncomparable\nfeature,\nnothing moves." },
+    { at: 350, until: 525, x: LEFT, y: 330, size: MID, children: "Without a\ncomparable\nfeature,\nnothing moves." },
   ],
 };
 
@@ -50,7 +50,7 @@ export const EXPLAIN: ShotSpec = {
     { source: clip("6Settings", 8.0), from: 0, until: 140 },
     { source: still("settings-about"), from: 140, until: 360 },
   ],
-  camera: [fullLeft(0), fullLeft(45), near(110, 1930, 0.62, 700), near(360, 1930, 0.62, 700)],
+  camera: [fullLeft(0), fullLeft(45), near(110, 2010, 0.8, 640), near(360, 2010, 0.8, 640)],
   lines: [
     { at: 12, until: 100, x: RIGHT, y: 380, size: BIG, align: "right", children: "How it\nworks." },
     { at: 120, until: 345, x: RIGHT, y: 250, size: 92, align: "right", children: "DINOv2 reads\nevery patch.\nOur sparse\nautoencoder\nfinds the\nfeatures in it." },
@@ -72,8 +72,8 @@ export const LEVELS: ShotSpec = {
     { at: 102, until: 168, x: LEFT, y: 420, size: 200, children: "Mid." },
     { at: 172, until: 236, x: LEFT, y: 420, size: 200, children: "Fine." },
     // Then Mid 18.55 s, Coarse 20.93 s, Fine 23.32 s.
-    { at: 245, until: 440, x: LEFT, y: 380, size: BIG, children: "Switch levels\nany time." },
-    { at: 462, until: 640, x: LEFT, y: 380, size: BIG, children: "Any photo,\nany patch." },
+    { at: 245, until: 440, x: LEFT, y: 400, size: 130, children: "Switch levels\nany time." },
+    { at: 462, until: 640, x: LEFT, y: 400, size: 130, children: "Any photo,\nany patch." },
   ],
 };
 
@@ -84,11 +84,11 @@ export const INSPECTOR: ShotSpec = {
     { source: clip("2Inspector", 8.2), from: 0, until: 264 },
     { source: still("inspector-fine"), from: 264, until: 390 },
   ],
-  camera: [fullLeft(0), fullLeft(36), near(90, 1960, 0.7, 640), near(390, 1960, 0.7, 640)],
+  camera: [fullLeft(0), fullLeft(76), near(126, 1960, 0.7, 640), near(390, 1960, 0.7, 640)],
   lines: [
-    { at: 4, until: 90, x: RIGHT, y: 400, size: BIG, align: "right", children: "Tap a patch." },
-    { at: 96, until: 140, x: RIGHT, y: 400, size: MID, align: "right", children: "See what\nfires there." },
-    { at: 152, until: 378, x: RIGHT, y: 380, size: MID, align: "right", children: "Same patch,\nCoarse\nto Fine." },
+    { at: 4, until: 70, x: RIGHT, y: 400, size: BIG, align: "right", children: "Tap a patch." },
+    { at: 84, until: 150, x: RIGHT, y: 400, size: MID, align: "right", children: "See what\nfires there." },
+    { at: 162, until: 378, x: RIGHT, y: 380, size: MID, align: "right", children: "Same patch,\nCoarse\nto Fine." },
   ],
 };
 
