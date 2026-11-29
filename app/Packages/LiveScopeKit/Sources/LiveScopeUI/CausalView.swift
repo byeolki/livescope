@@ -172,22 +172,25 @@ struct ReadoutRow: View {
                 }
             }
             ForEach(0..<Self.classCount, id: \.self) { index in
-                HStack(spacing: Tokens.Space.xs) {
-                    Text(index < classes.count ? classes[index] : " ")
-                        .font(Tokens.TypeScale.caption)
-                        .foreground(Palette.secondaryText)
-                        .lineLimit(1)
-                        .frame(width: 118, alignment: .leading)
+                // The class name has the full width (ImageNet names run to 30 characters), its value at the end
+                // of the line, and the before/after bars under it.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.xs) {
+                        Text(index < classes.count ? classes[index] : " ")
+                            .font(Tokens.TypeScale.caption)
+                            .foreground(Palette.secondaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: Tokens.Space.xs)
+                        Text(index < values.count ? String(format: "%.2f", values[index]) : "")
+                            .font(Tokens.TypeScale.numeric)
+                            .foreground(Palette.primaryText)
+                    }
                     VStack(spacing: 2) {
                         if let before {
                             MeterLine(value: index < before.count ? Double(before[index]) : 0, fill: Palette.secondaryText.resolve(scheme).opacity(0.6), height: 1)
                         }
                         MeterLine(value: index < values.count ? Double(values[index]) : 0, fill: barColor, height: 3)
                     }
-                    Text(index < values.count ? String(format: "%.2f", values[index]) : "")
-                        .font(Tokens.TypeScale.numeric)
-                        .foreground(Palette.primaryText)
-                        .frame(width: 32, alignment: .trailing)
                 }
             }
         }
