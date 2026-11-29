@@ -20,6 +20,18 @@ final class EndToEndTests: XCTestCase {
         print("E2E-STEP|\(stepNumber)|\(name)|pass")
     }
 
+    /// QA evidence: writes the screen to the host's QA folder when the simulator can reach it.
+    @MainActor
+    private func saveScreenshot(_ name: String) {
+        let folder = URL(filePath: "/tmp/livescope-qa/shots")
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        do {
+            try XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: name))
+        } catch {
+            print("E2E-NOTE|screenshot \(name) not saved: \(error)")
+        }
+    }
+
     @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
@@ -136,6 +148,18 @@ final class EndToEndTests: XCTestCase {
             XCTAssertTrue(app.buttons["Show unlabelled features"].waitForExistence(timeout: Self.screenTimeout))
             XCTAssertEqual(app.buttons["Show unlabelled features"].value as? String, "On")
             XCTAssertEqual(app.buttons["Show HUD"].value as? String, hudAfter)
+        }
+
+        try step("About lists each bundled sample photo with author, links, CC BY 2.0 and the changes") {
+            let header = app.staticTexts["Sample photos (Open Images V7)"]
+            for _ in 0..<12 where !(header.exists && header.isHittable) { app.swipeUp() }
+            XCTAssertTrue(header.exists)
+            for author in ["Fermented Thoughts", "Autoviva", "brett jordan", "EO Waterbrunn"] {
+                let credit = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'CC BY 2.0' AND label CONTAINS 'modified:'", author))
+                XCTAssertEqual(credit.count, 1, author)
+            }
+            app.swipeUp()
+            saveScreenshot("iphone16pro-S6-about-sampleCredits.png")
             app.terminate()
         }
 
