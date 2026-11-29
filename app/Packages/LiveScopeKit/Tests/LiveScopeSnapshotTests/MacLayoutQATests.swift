@@ -47,7 +47,9 @@ struct MacLayoutQATests {
             ("S3-default", AnyView(BrowserDetailSnapshotTests.browser(.browserDefault, bundle: bundle))),
             ("S4-default", AnyView(FeatureDetailView(detail: FeatureDetail(feature: labelled, catalog: bundle.catalog, images: CatalogImages(bundle: bundle))))),
             ("S5-frozen", AnyView(Self.liveScreen(.causalFrozen, fixture: fixture, samplePhotos: samplePhotos))),
-            ("S6-default", AnyView(SettingsView(settings: AppSettings(isDebugBuild: true), about: IntroSettingsSnapshotTests.about, isDebugBuild: true).unscrolled())),
+            // The page is taller than the window: anchored at the top as the sheet opens, the rest clipped.
+            ("S6-default", AnyView(SettingsView(settings: AppSettings(isDebugBuild: true), about: IntroSettingsSnapshotTests.about, isDebugBuild: true)
+                .unscrolled().frame(maxHeight: .infinity, alignment: .top).clipped())),
         ]
         for (name, view) in screens {
             for (sizeName, size) in Self.sizes {
