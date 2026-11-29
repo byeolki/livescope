@@ -68,20 +68,21 @@ class Accumulator:
         self.overflow_tokens = torch.zeros(n_groups, dtype=torch.long)
 
     def add(self, x_n: torch.Tensor, z: torch.Tensor, recons: list[torch.Tensor]) -> None:
-        # Reductions run where the activations live (GPU on the rental); only the small sums move to the CPU.
-        x64 = x_n.double()
-        self.sum_x += x64.sum(0).cpu()
-        self.sum_sq_x += x64.pow(2).sum().cpu()
+        # Per-chunk reductions run in float32 where the activations live (CUDA or MPS, which has no float64);
+        # only the small sums move to the CPU, where they accumulate in float64.
+        x = x_n.float()
+        self.sum_x += x.sum(0).cpu().double()
+        self.sum_sq_x += x.pow(2).sum().cpu().double()
         self.tokens += x_n.shape[0]
         for i, r in enumerate(recons):
-            self.sq_err[i] += (x64 - r.double()).pow(2).sum().cpu()
+            self.sq_err[i] += (x - r.float()).pow(2).sum().cpu().double()
         self.fire_counts += (z > 0).sum(0).cpu()
         counts = group_active_counts(z, self.config)
         self.group_counts.append(counts.cpu().numpy())
         self.overflow_tokens += (counts > torch.tensor(self.config.slots, device=counts.device)).sum(0).cpu()
         total, outside = mass_outside_slots(z, self.config)
-        self.mass_total += total.double().cpu()
-        self.mass_out += outside.double().cpu()
+        self.mass_total += total.float().cpu().double()
+        self.mass_out += outside.float().cpu().double()
 
     def summary(self) -> dict:
         # sum ||x - mean||^2 = sum ||x||^2 - n ||mean||^2
