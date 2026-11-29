@@ -32,5 +32,10 @@ struct LaunchFlowTests {
         let decoded = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
         #expect(decoded == settings)
     }
-}
 
+    @Test func `settings saved before the stability-counter switch existed still load, with the counters off`() throws {
+        let saved = #"{"overlayStrength":0.5,"showsHUD":true,"showsUnlabelled":false,"hasSeenIntro":true,"isStabilisationOff":false}"#
+        let settings = try JSONDecoder().decode(AppSettings.self, from: Data(saved.utf8))
+        #expect(settings.overlayStrength == 0.5 && settings.showsHUD && !settings.showsStabilityCounters)
+    }
+}

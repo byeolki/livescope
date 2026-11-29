@@ -57,6 +57,8 @@ public struct AppSettings: Equatable, Codable, Sendable {
     public var hasSeenIntro: Bool
     /// Debug builds only: raw ranking instead of the tuned stabiliser (ADR-034).
     public var isStabilisationOff: Bool
+    /// Debug builds only: the SC7/SC8 counters as a second HUD line.
+    public var showsStabilityCounters: Bool
 
     /// - Parameter isDebugBuild: the HUD is on by default in debug builds and off in release (01 S1).
     public init(isDebugBuild: Bool) {
@@ -65,6 +67,22 @@ public struct AppSettings: Equatable, Codable, Sendable {
         showsUnlabelled = false
         hasSeenIntro = false
         isStabilisationOff = false
+        showsStabilityCounters = false
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case overlayStrength, showsHUD, showsUnlabelled, hasSeenIntro, isStabilisationOff, showsStabilityCounters
+    }
+
+    /// Settings saved before a key existed decode with that key's default.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        overlayStrength = try container.decode(Double.self, forKey: .overlayStrength)
+        showsHUD = try container.decode(Bool.self, forKey: .showsHUD)
+        showsUnlabelled = try container.decode(Bool.self, forKey: .showsUnlabelled)
+        hasSeenIntro = try container.decode(Bool.self, forKey: .hasSeenIntro)
+        isStabilisationOff = try container.decodeIfPresent(Bool.self, forKey: .isStabilisationOff) ?? false
+        showsStabilityCounters = try container.decodeIfPresent(Bool.self, forKey: .showsStabilityCounters) ?? false
     }
 
     /// Clamps the overlay strength to the slider range.

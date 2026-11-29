@@ -75,4 +75,16 @@ public struct FeatureFrame: Equatable, Sendable {
     public func activations(atPatch patch: Int, level: MatryoshkaLevel) -> [Activation] {
         activations(atPatch: patch, slots: LevelFilter(layout: layout).slotRange(at: level))
     }
+
+    /// Where `feature` fires: its top-k value at each patch divided by `scale` and clamped to 0...1, 0 where it is
+    /// not among the patch's active slots. Drives the dot mini-maps of S2-S5.
+    public func firing(of feature: Int, scale: Float) -> [Float] {
+        precondition(scale > 0, "scale must be positive")
+        let width = layout.slotsPerPatch
+        return (0..<patchCount).map { patch in
+            let base = patch * width
+            guard let slot = (0..<width).first(where: { indices[base + $0] == Int32(feature) && values[base + $0] > 0 }) else { return 0 }
+            return min(values[base + slot] / scale, 1)
+        }
+    }
 }
