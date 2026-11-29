@@ -40,24 +40,35 @@ struct AnalysedSquareMarks<Trailing: View>: View {
                 .shadow(color: .black.opacity(0.5), radius: 1)
                 .frame(width: square.width, height: square.height)
                 .offset(x: square.minX, y: square.minY)
-            HStack(alignment: .bottom) {
-                Text(caption.uppercased())
-                    .font(Tokens.TypeScale.numeric)
-                    .tracking(Tokens.TypeScale.monoTracking)
-                    .foregroundStyle(Palette.glassSecondaryText)
-                    .padding(.horizontal, Tokens.Space.xxs + 2)
-                    .padding(.vertical, 2)
-                    .glassPanel(cornerRadius: 4)
-                    .fixedSize()
-                    .accessibilityHidden(true)
-                Spacer(minLength: Tokens.Space.xs)
-                trailing
+            // A narrow square (small phone, large text) keeps the trailing tag and drops the grid tag, never overlaps them.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom) {
+                    gridTag
+                    Spacer(minLength: Tokens.Space.xs)
+                    trailing
+                }
+                HStack(alignment: .bottom) {
+                    Spacer(minLength: 0)
+                    trailing
+                }
             }
             .frame(width: max(square.width - 2 * Self.inset, 0), height: max(square.height - 2 * Self.inset, 0), alignment: .bottom)
             .dynamicTypeSize(...DynamicTypeSize.large)
             .offset(x: square.minX + Self.inset, y: square.minY + Self.inset)
         }
         .allowsHitTesting(false)
+    }
+
+    private var gridTag: some View {
+        Text(caption.uppercased())
+            .font(Tokens.TypeScale.numeric)
+            .tracking(Tokens.TypeScale.monoTracking)
+            .foregroundStyle(Palette.glassSecondaryText)
+            .padding(.horizontal, Tokens.Space.xxs + 2)
+            .padding(.vertical, 2)
+            .glassPanel(cornerRadius: 4)
+            .fixedSize()
+            .accessibilityHidden(true)
     }
 }
 
@@ -212,8 +223,9 @@ struct PrimaryButton: View {
             }
             .font(Tokens.TypeScale.headline)
             .foregroundStyle(Palette.onPrimaryFill)
-            .lineLimit(1)
-            .fixedSize()
+            // Two lines at the largest sizes rather than a button wider than the screen.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .padding(.horizontal, Tokens.Space.m)
             .frame(minHeight: Tokens.Control.minimumTapTarget)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.primaryFill))

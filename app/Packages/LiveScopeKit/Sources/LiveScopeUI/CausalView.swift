@@ -162,7 +162,7 @@ struct ReadoutRow: View {
                     .font(Tokens.TypeScale.groupHeader)
                     .tracking(Tokens.TypeScale.monoTracking)
                     .foreground(emphasis == .primary ? Palette.primaryText : Palette.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer(minLength: Tokens.Space.xs)
                 if let baseline = before?.first, let top = values.first {
                     Text("Δ " + Self.changeText(top - baseline))

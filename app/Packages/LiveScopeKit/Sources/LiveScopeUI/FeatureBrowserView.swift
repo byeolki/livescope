@@ -76,7 +76,7 @@ public struct BrowserRowView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     // An unchecked label is set in the secondary colour; VoiceOver says so in the hint.
                     Text(row.name).font(Tokens.TypeScale.label).foreground(row.isLabelShown ? Palette.primaryText : Palette.secondaryText)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     Text(verbatim: "\(row.level.title.uppercased()) · #\(row.feature) · \(row.frequencyText)")
                         .font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                 }
