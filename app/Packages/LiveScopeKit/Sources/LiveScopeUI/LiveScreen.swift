@@ -194,7 +194,7 @@ public struct LiveScreen: View {
         .padding(.top, Tokens.Space.m)
         .padding(.bottom, insets.bottom + Tokens.Space.m)
         // Measured at its natural height, not squeezed by the space left under the image (SE, large text).
-        .frame(maxWidth: Tokens.Layout.panelMaxWidth)
+        .frame(maxWidth: Tokens.Layout.panelMaxWidth, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
