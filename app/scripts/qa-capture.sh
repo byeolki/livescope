@@ -4,7 +4,8 @@
 # bar) that is deleted afterwards; Simulator.app is never opened. Screens come from the debug launch arguments
 # (-livescopeScenario state=..., -livescopeFault ...) on the real models and the bundled sample photos.
 #
-# Usage: scripts/qa-capture.sh <built LiveScope.app with SamplePhotos/> <output folder> [all|states|flows]
+# Usage: scripts/qa-capture.sh <built LiveScope.app with SamplePhotos/> <output folder> [all|states|flows|types|se]
+#   types: only the Dynamic Type flows on iPhone 16 Pro; se: only the iPhone SE flows (re-checks after a fix).
 set -u
 APP=$1; OUT=$2; PART=${3:-all}
 BUNDLE=me.byeolki.livescope.ios
@@ -92,9 +93,9 @@ run_list() { # <udid> <prefix> <suffix> <entries...>
   done
 }
 
-if [[ $PART == all || $PART == states ]]; then
+if [[ $PART == all || $PART == states || $PART == types ]]; then
   UDID=$(make_device "16 Pro" iPhone-16-Pro | tail -1)
-  for appearance in light dark; do
+  [[ $PART == types ]] || for appearance in light dark; do
     xcrun simctl ui $UDID appearance $appearance
     run_list $UDID "iphone16pro-" "-$appearance" "${STATES[@]}"
   done
@@ -106,8 +107,10 @@ if [[ $PART == all || $PART == states ]]; then
   remove_device $UDID
 fi
 
-if [[ $PART == all || $PART == flows ]]; then
-  for device in "SE3|iPhone-SE-3rd-generation|iphoneSE3" "iPad|iPad-A16|ipadA16"; do
+if [[ $PART == all || $PART == flows || $PART == se ]]; then
+  DEVICES=("SE3|iPhone-SE-3rd-generation|iphoneSE3" "iPad|iPad-A16|ipadA16")
+  [[ $PART == se ]] && DEVICES=("SE3|iPhone-SE-3rd-generation|iphoneSE3")
+  for device in "${DEVICES[@]}"; do
     UDID=$(make_device "${device%%|*}" "$(echo $device | cut -d'|' -f2)" | tail -1)
     xcrun simctl ui $UDID appearance light
     run_list $UDID "${device##*|}-" "" "${FLOWS[@]}"
