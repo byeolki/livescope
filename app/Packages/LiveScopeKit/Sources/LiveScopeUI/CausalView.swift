@@ -88,8 +88,9 @@ public struct CausalPanel: View {
             switch content.readout {
             case .computing:
                 ReadoutRow(title: "Model sees", classes: [], values: [], before: nil, emphasis: .primary)
-                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], before: nil, emphasis: .primary)
-                ReadoutRow(title: content.controlTitle, classes: [], values: [], before: nil, emphasis: .quiet)
+                // `before: []` draws the empty before-lines, so the rows are as tall as when the readout arrives.
+                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], before: [], emphasis: .primary)
+                ReadoutRow(title: content.controlTitle, classes: [], values: [], before: [], emphasis: .quiet)
             case .ready(let classes, let rows):
                 ReadoutRow(title: "Model sees", classes: classes, values: rows[0], before: nil, emphasis: .primary)
                 ReadoutRow(title: "Without \(content.featureName)", classes: classes, values: rows[1], before: rows[0], emphasis: .primary)
