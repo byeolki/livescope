@@ -38,6 +38,12 @@ public final class FrameAnalysis: @unchecked Sendable {
         }
     }
 
+    /// The whole residual `[tokens * width]` in token order (CLS, registers, patches), for the causal edit.
+    public func residualValues() -> (values: [Float], tokens: Int, width: Int) {
+        let tokens = residual.shape[1].intValue, width = residual.shape[2].intValue
+        return (residualRows(Array(0..<tokens)).flatMap { $0 }, tokens, width)
+    }
+
     /// Residual rows for the given token indices, as Float.
     public func residualRows(_ tokens: [Int]) -> [[Float]] {
         let width = residual.shape[2].intValue
