@@ -14,7 +14,7 @@
 
 ## 2. Clean-clone README check
 
-I cloned `origin/main` (13d2a02) into `/tmp/livescope-judge` and followed `ml/README.md` "Local use (Mac)" exactly as a judge would. Then I fetched `work/ml` into the same clone and re-ran the updated README verbatim. Full command log (temporary): `/tmp/livescope-judge-log.txt`.
+I cloned `origin/main` (13d2a02) into `/tmp/livescope-judge` and followed `ml/README.md` "Local use (Mac)" exactly as a judge would. Then I fetched `work/ml` into the same clone and re-ran the updated README verbatim. Full command log: `ml/runs/logs/judge-readme-check.log` (local, gitignored).
 
 | Step (as written on main) | Result |
 |-|-|
