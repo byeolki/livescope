@@ -319,7 +319,9 @@ public final class LiveViewModel {
         content.spotlightFeature = feature
         content.causal = CausalContent(
             feature: feature, featureName: catalog?.features[feature].displayName(isInterim: catalog?.interim ?? false) ?? "Feature #\(feature)",
-            mode: isFrozen ? .frozen : .live, control: .randomDirection, readout: .computing,
+            // The control is chosen now, so `computing` already names what the readout will compare against.
+            mode: isFrozen ? .frozen : .live, control: latestAnalysis.map { pickControl(for: feature, in: $0) } ?? .randomDirection,
+            readout: .computing,
             firing: firing(of: feature) ?? [], gridSide: content.gridSide)
         causalDisplay = ReadoutDisplay()
         redrawOverlay()
