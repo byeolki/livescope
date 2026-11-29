@@ -1,0 +1,11 @@
+{
+ "gpu_rental_total_cost_usd": {"value": 2.126, "source": "docs/plans/livescope-r1.report.md (credit delta, one RTX 5090 session)"},
+ "vast_credit_after_usd": {"value": 6.159, "source": "docs/plans/livescope-r1.report.md"},
+ "gpu_session_minutes": {"value": 184, "source": "docs/plans/livescope-r1.report.md (timeline 00:27-03:31 KST)"},
+ "training_tokens_per_layer": {"value": 200000000, "source": "docs/plans/livescope-r1.report.md"},
+ "vlm_labelling_requests_per_layer": {"value": "about 24,000 (8,033 labels + ~16,000 scoring + relabel)", "source": "docs/plans/livescope-r1.report.md"},
+ "ios_release_app_size_mb": {"value": 94.2, "source": "docs/plans/livescope-w3-app.report.md (scripts/size-report.sh, SC11)"},
+ "device_encoder_plus_topk_latency": {"value": "needs manual check (iPhone 16 Pro)", "source": "SC1, device only"},
+ "device_camera_fps": {"value": "needs manual check (iPhone 16 Pro)", "source": "SC1, device only"},
+ "device_stability_sc7_sc8": {"value": "needs manual check (iPhone 16 Pro)", "source": "SC7/SC8, device only"}
+}

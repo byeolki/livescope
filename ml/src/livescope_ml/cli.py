@@ -5,7 +5,6 @@ from pathlib import Path
 
 W2_ONLY = {
     "demo-candidates": "rank demo feature candidates on owner photos",
-    "gallery": "render docs/gallery from a release set",
 }
 
 
@@ -92,7 +91,7 @@ def run_export(args: argparse.Namespace) -> int:
 def add_image_source_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--subset", help="Open Images subset CSV from `livescope stats --make-subset` (uses its split)")
     p.add_argument("--split", default="stats", choices=("stats", "causal"), help="subset split (default stats)")
-    p.add_argument("--images", required=True, help="image folder (Open Images <id>.jpg, or any *.jpg)")
+    p.add_argument("--images", required=True, help="one photo, or a folder (Open Images <id>.jpg, or any jpg/png)")
 
 
 def example_images(args: argparse.Namespace):
@@ -101,6 +100,12 @@ def example_images(args: argparse.Namespace):
     from livescope_ml.stats import ExampleImage, folder_images
 
     folder = Path(args.images)
+    if folder.is_file():
+        from functools import partial
+
+        from livescope_ml.stats import open_exif_upright
+
+        return [ExampleImage(folder.stem, partial(open_exif_upright, folder))], {}
     if not args.subset:
         return folder_images(folder), {}
     subset = read_subset_csv(Path(args.subset))
@@ -117,6 +122,8 @@ def add_stats_args(p: argparse.ArgumentParser) -> None:
                    help="only write the seeded 5,500-image CC BY 2.0 subset CSV (--out FILE) and exit")
     p.add_argument("--full", action="store_true", help="with --make-subset: every CC BY 2.0 image in the stats split")
     p.add_argument("--download", action="store_true", help="with --subset: fetch missing subset images into --images")
+    p.add_argument("--download-split", default="all", choices=("all", "stats", "causal"),
+                   help="with --download: which split of the subset to fetch (default all)")
     p.add_argument("--sae", help="SAE run or set directory")
     p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
     p.add_argument("--split", default="stats", choices=("stats", "causal"))
@@ -143,7 +150,8 @@ def run_stats(args: argparse.Namespace) -> int:
         return 0
     if args.download:
         subset = openimages.read_subset_csv(Path(args.subset))
-        failures = openimages.download(subset.stats + subset.causal, Path(args.images), workers=args.workers)
+        records = {"all": subset.stats + subset.causal, "stats": subset.stats, "causal": subset.causal}[args.download_split]
+        failures = openimages.download(records, Path(args.images), workers=args.workers)
         print(f"downloaded subset; {len(failures)} failures")
         for failure in failures[:20]:
             print(f"  {failure}", file=sys.stderr)
@@ -294,7 +302,7 @@ def run_bundle(args: argparse.Namespace) -> int:
 
 def add_analysis_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--sae", required=True, help="SAE run or set directory")
-    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--stats", help="stats directory (scale, dense, eligibility); default: <sae>/FeatureCatalog")
     p.add_argument("--limit", type=int, default=None, help="use at most this many images")
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
@@ -305,7 +313,6 @@ def add_analysis_args(p: argparse.ArgumentParser) -> None:
 def _analysis_setup(args: argparse.Namespace):
     from livescope_ml.backbone import Backbone, Tail, load_classifier
     from livescope_ml.checkpoint import load_sae
-    from livescope_ml.frames import FeatureTable
 
     sae = load_sae(Path(args.sae))
     classifier = load_classifier()
@@ -313,13 +320,45 @@ def _analysis_setup(args: argparse.Namespace):
     backbone = Backbone(classifier, sae.config.layer, sae.config.input_size)
     tail = Tail(classifier, sae.config.layer).to(device).eval()
     images, _ = example_images(args)
-    return sae, backbone, tail, images[: args.limit] if args.limit else images, FeatureTable.from_stats(Path(args.stats)), device
+    return sae, backbone, tail, images[: args.limit] if args.limit else images, feature_table(args), device
+
+
+def feature_table(args: argparse.Namespace):
+    """Stats directory when given (offline evals), else the set's own catalog (what a judge or the app has)."""
+    from livescope_ml.frames import FeatureTable
+
+    if args.stats:
+        return FeatureTable.from_stats(Path(args.stats))
+    import json
+
+    catalog = Path(args.sae) / "FeatureCatalog" / "catalog.json"
+    if not catalog.exists():
+        raise SystemExit(f"no --stats given and no catalog at {catalog}")
+    # Like the app: a labelled catalog ranks only features with a shown label; an interim one ranks all.
+    return FeatureTable.from_catalog(catalog, shown_only=not json.loads(catalog.read_text())["interim"])
 
 
 def add_causal_args(p: argparse.ArgumentParser) -> None:
     add_analysis_args(p)
     p.add_argument("--out", required=True, help="causal.json path")
+    p.add_argument("--rule", default="attribution", choices=("attribution", "top-mass"),
+                   help="SC9 feature choice: attribution to p_c (ADR-047, default) or the R1 top-mass rule")
+    p.add_argument("--demo-features", help="SC9b: JSON list (or CSV with feature_id) of curated demo features")
+    p.add_argument("--sc9b-labels", help="SC9b: label directory (labels.json, scores.json) for related vs unrelated")
+    p.add_argument("--threshold", type=float, default=0.75, help="SC9b: confidence threshold for shown labels")
+    p.add_argument("--judge-vllm-python", help="SC9b: Python of the vLLM environment for the text judgement")
+    p.add_argument("--judge-model", help="SC9b: local VLM directory for the text judgement")
     p.set_defaults(split="causal")
+
+
+def _demo_features(path: Path) -> list[int]:
+    import csv
+    import json
+
+    if path.suffix == ".json":
+        return [int(f) for f in json.loads(path.read_text())]
+    with path.open(newline="") as f:
+        return [int(row["feature_id"]) for row in csv.DictReader(f) if row.get("feature_id")]
 
 
 def run_causal(args: argparse.Namespace) -> int:
@@ -331,20 +370,81 @@ def run_causal(args: argparse.Namespace) -> int:
     from livescope_ml.data.synsets import display_names
     from livescope_ml.frames import analyse
 
+    from livescope_ml.causal import TARGET_SHARE_SC9B, demo_feature_records
+
     sae, backbone, tail, images, table, device = _analysis_setup(args)
     decoder = sae.decoder_raw_space().detach().float().to(device)
     dense = torch.from_numpy(table.dense).to(device)
-    records = []
+    classes = display_names()
+    demo = _demo_features(Path(args.demo_features)) if args.demo_features else []
+    records, demo_records = [], []
     for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
-        with torch.no_grad():
-            record = image_causal_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, seed=i)
+        residual, z = frame.residual.to(device), frame.z.to(device)
+        record = image_causal_record(tail, residual, z, decoder, dense, seed=i, rule=args.rule)
         records.append({"image_id": frame.image_id, **record})
-    summary = summarise(records, display_names())
+        if demo:
+            demo_records += [{"image_id": frame.image_id, **r}
+                             for r in demo_feature_records(tail, residual, z, decoder, dense, demo, seed=i)]
+    summary = summarise(records, classes)
     summary["sae_id"] = Path(args.sae).name
-    Path(args.out).write_text(json.dumps({"summary": summary, "records": records}, indent=1) + "\n")
-    print(json.dumps({k: summary[k] for k in ("images", "control_available_rate", "share_feature_beats_control",
-                                               "margin", "pass")}, indent=1))
+    if args.rule == "attribution":
+        summary["caveat"] = ("f is chosen by its attribution to the predicted class (ADR-047), so SC9 tests whether a "
+                             "class-relevant feature matters more than a comparable one, not a randomly chosen feature")
+    result = {"summary": summary, "records": records}
+    if demo:
+        result["sc9b_demo"] = {"features": demo,
+                               "summary": summarise(demo_records, classes, TARGET_SHARE_SC9B, require_margin=False),
+                               "records": demo_records}
+    if args.sc9b_labels:
+        result["sc9b_related"] = _sc9b_related(args, sae, backbone, tail, images, table, device, decoder, dense, classes)
+    Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+    print(json.dumps({k: summary[k] for k in ("images", "rule", "control_available_rate",
+                                               "share_feature_beats_control", "margin", "pass")}, indent=1))
     return 0
+
+
+def _sc9b_related(args, sae, backbone, tail, images, table, device, decoder, dense, classes) -> dict:
+    """Two passes: collect (label, class) pairs per image, judge them once with the VLM, then ablate."""
+    import json
+
+    import torch
+
+    from livescope_ml.causal import TARGET_SHARE_SC9B, class_attribution, judge_pairs, related_record, summarise
+    from livescope_ml.frames import analyse
+    from livescope_ml.label.score import label_shown
+    from livescope_ml.label.vlm import SubprocessVLM
+
+    if not (args.judge_vllm_python and args.judge_model):
+        raise SystemExit("--sc9b-labels needs --judge-vllm-python and --judge-model")
+    label_dir = Path(args.sc9b_labels)
+    labels = json.loads((label_dir / "labels.json").read_text())["labels"]
+    scores = json.loads((label_dir / "scores.json").read_text())["scores"]
+    shown_ids = {int(f) for f, v in labels.items()
+                 if v["label"] and label_shown(scores.get(f, {}).get("confidence"), v.get("consistency"), args.threshold)}
+    shown = torch.zeros(sae.config.d_sae, dtype=torch.bool, device=device)
+    shown[list(shown_ids)] = True
+    pairs, per_image = [], []
+    for frame in analyse(backbone, sae, images, device, args.batch_size, args.workers):
+        z = frame.z.to(device)
+        c, _, _ = class_attribution(tail, frame.residual.to(device), z, decoder)
+        active = [int(f) for f in torch.nonzero((z.sum(0) > 0) & shown).flatten()]
+        per_image.append(c)
+        pairs += [(labels[str(f)]["label"], classes[c]) for f in active]
+    judge = SubprocessVLM(Path(args.judge_vllm_python), Path(args.judge_model), Path(args.out).with_suffix(".judge"))
+    verdicts = judge_pairs(judge, pairs)
+    records, skipped = [], 0
+    for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
+        c = per_image[i]
+        related = lambda f, c=c: verdicts.get((labels[str(f)]["label"], classes[c]), False)  # noqa: E731
+        rec = related_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, shown, related, seed=i)
+        if rec is None:
+            skipped += 1
+        else:
+            records.append({"image_id": frame.image_id, **rec})
+    summary = summarise(records, classes, TARGET_SHARE_SC9B, require_margin=False)
+    summary.update(skipped_images=skipped, judged_pairs=len(verdicts),
+                   related_pairs=sum(verdicts.values()))
+    return {"summary": summary, "records": records}
 
 
 def add_zoom_args(p: argparse.ArgumentParser) -> None:
@@ -504,6 +604,214 @@ def run_score(args: argparse.Namespace) -> int:
     summary = pipeline.run_scores(vlm, features, groups_of, labels, active_sets, sources,
                                   grid_side(sae.config.input_size), out, args.seed, only=only)
     print(json.dumps(summary), flush=True)
+    return 0
+
+
+def add_readout_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--set", required=True, help="exported set (models, sae.safetensors)")
+    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--images", required=True, help="folder of .jpg/.jpeg/.png images")
+    p.add_argument("--level", default="all", choices=("coarse", "mid", "fine", "all"))
+    p.add_argument("--out", required=True, help="readout JSON (both backends and their differences)")
+
+
+def run_readout(args: argparse.Namespace) -> int:
+    import hashlib
+    import json
+
+    import coremltools as ct
+    import numpy as np
+    import torch
+
+    from livescope_ml.backbone import Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.export.coreml import COMPUTE_UNITS, ENCODER_NAME, TAIL_NAME, TOPK_NAME, TopKGraph
+    from livescope_ml.frames import FeatureTable
+    from livescope_ml.preprocess import app_view, to_tensor01
+    from livescope_ml.readout import (compare, coreml_activations, pytorch_activations, readout, summarise_rows)
+    from livescope_ml.stats import IMAGE_SUFFIXES, open_exif_upright
+    from livescope_ml.zoom import Level
+
+    set_dir = Path(args.set)
+    sae = load_sae(set_dir)
+    cfg = sae.config
+    classifier = load_classifier()
+    backbone = Backbone(classifier, cfg.layer, cfg.input_size).eval()
+    tail = Tail(classifier, cfg.layer).eval()
+    topk = TopKGraph(cfg.group_ranges, cfg.slots)
+    models = {n: ct.models.MLModel(str(set_dir / f"{n}.mlpackage"), compute_units=COMPUTE_UNITS[n])
+              for n in (ENCODER_NAME, TOPK_NAME, TAIL_NAME)}
+    table = FeatureTable.from_stats(Path(args.stats))
+    decoder = sae.decoder_raw_space().detach().float()
+    classes = display_names()
+    levels = list(Level) if args.level == "all" else [Level[args.level.upper()]]
+
+    def torch_tail(residual):
+        with torch.no_grad():
+            return tail(residual).float().numpy()
+
+    def coreml_tail(residual):
+        return models[TAIL_NAME].predict({"residual": residual.numpy().astype(np.float16)})["logits"].astype(np.float32)
+
+    results, worst = [], {"original": 0.0, "ablated": 0.0, "control": 0.0, "deltas": 0.0}
+    for path in sorted(p for p in Path(args.images).iterdir() if p.suffix.lower() in IMAGE_SUFFIXES):
+        view = app_view(open_exif_upright(path), cfg.input_size)
+        pt = pytorch_activations(backbone, sae, topk, to_tensor01(view))
+        cm = coreml_activations(models[ENCODER_NAME], models[TOPK_NAME], view, cfg.groups)
+        entry = {"image": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "levels": []}
+        for level in levels:
+            a, b = readout(pt, table, level, decoder, torch_tail), readout(cm, table, level, decoder, coreml_tail)
+            diff = compare(a, b)
+            for key, name in (("original", "max_abs_diff_original"), ("ablated", "max_abs_diff_ablated"),
+                              ("control", "max_abs_diff_control"), ("deltas", "max_abs_diff_deltas")):
+                worst[key] = max(worst[key], diff.get(name, 0.0))
+            entry["levels"].append({"level": level.name.lower(), "pytorch_fp32_cpu": summarise_rows(a, classes),
+                                    "coreml_fp16": summarise_rows(b, classes), "difference": diff})
+        results.append(entry)
+    doc = {
+        "set": set_dir.name, "sae_id": set_dir.name,
+        "preprocessing": "EXIF-upright, centre square crop, PIL Lanczos resize to %d, 8-bit RGB; ImageNet mean/std "
+                         "inside the model" % cfg.input_size,
+        "pytorch": "PyTorch fp32 on CPU (what `livescope demo-image` renders)",
+        "coreml": "LiveScopeEncoder CPU_AND_NE -> LiveScopeTopK CPU_ONLY -> LiveScopeTail CPU_AND_NE, fp16",
+        "ablation": "feature = strongest rail feature at the level; control matched on mass and active patches "
+                    "(random-direction fallback); edits built in fp32 from W_dec / c",
+        "max_abs_diff": {k: round(v, 5) for k, v in worst.items()},
+        "images": results,
+    }
+    Path(args.out).write_text(json.dumps(doc, indent=1) + "\n")
+    print(json.dumps(doc["max_abs_diff"]))
+    return 0
+
+
+def add_results_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--set", action="append", required=True, metavar="LAYER=DIR",
+                   help="release set per layer, e.g. 11=$ARTIFACTS/4addb00fe6ff (repeat for each layer)")
+    p.add_argument("--project", default="results/project-numbers.json",
+                   help="hand-kept project numbers with their sources (rental cost, app size, device checks)")
+    p.add_argument("--out", default="results", help="output folder (numbers.json, results.md, figures/)")
+
+
+def run_results(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.results import figures, layer_numbers, results_markdown
+
+    sets = {}
+    for item in args.set:
+        layer, _, path = item.partition("=")
+        sets[int(layer)] = Path(path)
+    out = Path(args.out)
+    (out / "figures").mkdir(parents=True, exist_ok=True)
+    numbers = {
+        "layers": {d.name: layer_numbers(d, f"artifacts/{d.name}") for d in sets.values()},
+        "project": json.loads(Path(args.project).read_text()),
+        "figures": [str(p.relative_to(out)) for p in figures(sets, out / "figures")],
+    }
+    (out / "numbers.json").write_text(json.dumps(numbers, indent=1) + "\n")
+    (out / "results.md").write_text(results_markdown(numbers))
+    print(f"wrote {out / 'numbers.json'}, {out / 'results.md'} and {len(numbers['figures'])} figures")
+    return 0
+
+
+def add_gallery_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--set", required=True, help="release set (sae.safetensors, config.json, FeatureCatalog/)")
+    p.add_argument("--photo", action="append", required=True, metavar="NAME=PATH",
+                   help="gallery photo with a short name, e.g. dog=.cache/oi-causal/716c8c4a707a478a.jpg (repeat)")
+    p.add_argument("--ablate", action="append", default=[], metavar="NAME=FEATURE",
+                   help="extra Fine render ablating a chosen feature (catalog label or id), e.g. 'dog=dog nose'")
+    p.add_argument("--subset", required=True, help="Open Images subset CSV with the photos' attribution rows")
+    p.add_argument("--out", default="../docs/gallery", help="gallery folder (default ../docs/gallery)")
+
+
+def run_gallery(args: argparse.Namespace) -> int:
+    import csv
+    from functools import partial
+
+    import torch
+
+    from livescope_ml.ablation import causal_batch
+    from livescope_ml.backbone import Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.data.openimages import CC_BY_2
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.demo_image import render
+    from livescope_ml.frames import FeatureTable, analyse
+    from livescope_ml.gallery import GALLERY_JPEG_QUALITY, attribution_markdown, index_markdown
+    from livescope_ml.stats import ExampleImage, open_exif_upright
+    from livescope_ml.zoom import Level
+
+    set_dir, out = Path(args.set), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    sae = load_sae(set_dir)
+    classifier = load_classifier()
+    backbone = Backbone(classifier, sae.config.layer, sae.config.input_size)
+    tail = Tail(classifier, sae.config.layer).eval()
+    table = FeatureTable.from_catalog(set_dir / "FeatureCatalog" / "catalog.json", shown_only=True)
+    decoder = sae.decoder_raw_space().detach().float()
+    dense = torch.from_numpy(table.dense)
+    classes = display_names()
+    photos = dict(item.split("=", 1) for item in args.photo)
+    ablations = dict(item.split("=", 1) for item in args.ablate)
+    rows_by_id = {r["ImageID"]: r for r in csv.DictReader(open(args.subset, newline="", encoding="utf-8"))}
+
+    def resolve(feature: str, frame) -> int:
+        """A label may name several features: prefer the one on the Fine rail (what the app shows), then mass."""
+        from livescope_ml.zoom import build_rail, slot_scores
+
+        if feature.lstrip("#").isdigit():
+            return int(feature.lstrip("#"))
+        mass = frame.z.sum(0)
+        matches = [i for i, label in enumerate(table.labels) if label == feature and mass[i] > 0]
+        if not matches:
+            raise SystemExit(f"no active feature labelled {feature!r} in this photo")
+        scores = slot_scores(frame.slot_ids, frame.slot_values, table.scale, frame.z.shape[1])
+        on_rail = set(build_rail(scores, table.groups_of, table.eligible, Level.FINE).features)
+        return max(matches, key=lambda i: (i in on_rail, float(mass[i])))
+
+    def readout_line(frame, feature: int) -> str:
+        """Top-2 original classes, and their probabilities without the feature and without the control."""
+        batch = causal_batch(frame.residual, frame.z, decoder, dense, seed=0, feature=feature)
+        with torch.no_grad():
+            probs = torch.softmax(tail(batch.residual).float(), -1)
+        top = [int(c) for c in probs[0].topk(2).indices]
+        control = table.name(batch.control) if batch.control is not None else "a random direction"
+
+        def row(r: int) -> str:
+            return ", ".join(f"{classes[c]} {probs[r, c]:.2f}" for c in top)
+
+        return f"original {row(0)}; without {table.name(feature)}: {row(1)}; without {control}: {row(2)}"
+
+    index_rows, credits = [], []
+    for name, path in photos.items():
+        path = Path(path)
+        image = ExampleImage(name, partial(open_exif_upright, path))
+        frame = next(analyse(backbone, sae, [image], torch.device("cpu"), 1, 0))
+        files = []
+        for level in Level:
+            file = f"{name}-{level.name.lower()}.jpg"
+            render(frame, table, level, tail, decoder, classes, dense).convert("RGB").save(
+                out / file, "JPEG", quality=GALLERY_JPEG_QUALITY)
+            files.append((level.name.capitalize(), file))
+        summary = []
+        if name in ablations:
+            feature = resolve(ablations[name], frame)
+            slug = table.labels[feature].replace(" ", "-").replace("'", "") or f"feature-{feature}"
+            file = f"{name}-fine-ablate-{slug}.jpg"
+            render(frame, table, Level.FINE, tail, decoder, classes, dense, ablate=feature).convert("RGB").save(
+                out / file, "JPEG", quality=GALLERY_JPEG_QUALITY)
+            files.append((f"Fine, ablating {table.name(feature)}", file))
+            summary.append(f"Chosen ablation: {readout_line(frame, feature)}.")
+        index_rows.append({"name": name, "files": files, "summary": " ".join(summary) or
+                           "Auto-picked ablation: the strongest rail feature at each level."})
+        row = rows_by_id[path.stem]
+        credits.append((name, {"imageId": path.stem, "author": row["Author"], "authorUrl": row["AuthorProfileURL"],
+                               "originalUrl": row["OriginalURL"], "license": row["License"] or CC_BY_2}))
+    (out / "index.md").write_text(index_markdown(index_rows, set_dir.name, sae.config.layer))
+    (out / "ATTRIBUTION.md").write_text(attribution_markdown(credits))
+    total = sum(p.stat().st_size for p in out.iterdir())
+    print(f"wrote {len(list(out.glob('*.jpg')))} images, index.md and ATTRIBUTION.md to {out} ({total / 1e6:.2f} MB)")
     return 0
 
 
@@ -686,6 +994,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("demo-image", "render an overlay image with top features and a causal table"),
         ("label", "VLM labels for eligible features (crops, grids, vLLM, one retry)"),
         ("score", "held-out detection scoring of labels (confidence)"),
+        ("readout", "causal readouts through PyTorch fp32 and the exported Core ML models, with differences"),
+        ("results", "numbers.json, results.md and figures from the release sets"),
+        ("gallery", "render docs/gallery (overlays, causal tables, credits) from a release set"),
     ):
         p = sub.add_parser(name, help=summary, description=summary)
         p.set_defaults(func=_todo(name))
@@ -711,6 +1022,9 @@ COMMAND_ARGS = {
     "causal": (add_causal_args, run_causal),
     "zoom-check": (add_zoom_args, run_zoom),
     "demo-image": (add_demo_image_args, run_demo_image),
+    "readout": (add_readout_args, run_readout),
+    "results": (add_results_args, run_results),
+    "gallery": (add_gallery_args, run_gallery),
     "label": (add_label_args, run_label),
     "score": (add_label_args, run_score),
 }

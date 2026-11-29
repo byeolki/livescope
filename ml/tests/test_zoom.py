@@ -58,3 +58,52 @@ def test_zoom_and_demo_image_cli_on_stub(stub_with_stats, tmp_path):
     assert main(["demo-image", "--sae", str(stub), "--stats", str(stats), "--images", str(images), "--limit", "1",
                  "--out", str(demo), "--device", "cpu"]) == 0
     assert sorted(p.name.split("-")[-1] for p in demo.glob("*.png")) == ["coarse.png", "fine.png", "mid.png"]
+
+
+def test_readout_cli_compares_pytorch_and_coreml_on_stub(stub_with_stats, tmp_path):
+    stub, images, stats = stub_with_stats
+    one = tmp_path / "one"
+    one.mkdir()
+    (one / "a.jpg").write_bytes(sorted(images.glob("*.jpg"))[0].read_bytes())
+    out = tmp_path / "readout.json"
+    assert main(["readout", "--set", str(stub), "--stats", str(stats), "--images", str(one), "--out", str(out)]) == 0
+    doc = json.loads(out.read_text())
+    assert [lv["level"] for lv in doc["images"][0]["levels"]] == ["coarse", "mid", "fine"]
+    assert doc["images"][0]["sha256"] and doc["max_abs_diff"]["original"] < 0.05
+    first = doc["images"][0]["levels"][0]
+    assert set(first["pytorch_fp32_cpu"]["rows"]) == {"original", "ablated", "control"}
+
+
+def test_demo_image_runs_from_the_set_catalog_and_a_single_photo(tmp_path):
+    from tests.stubset import stub_dir
+
+    stub = stub_dir()
+    photo = tmp_path / "photo.jpg"
+    from livescope_ml.synthetic import generated_images, to_pil
+
+    to_pil(generated_images(300, seed=2)[0]).save(photo, quality=90)
+    out = tmp_path / "demo"
+    assert main(["demo-image", "--sae", str(stub), "--images", str(photo), "--level", "fine", "--out", str(out),
+                 "--device", "cpu", "--workers", "0"]) == 0
+    assert (out / "photo-fine.png").exists()
+
+
+def test_gallery_renders_levels_ablation_index_and_credits(tmp_path):
+    from livescope_ml.data.openimages import CC_BY_2, ImageRecord, Subset, write_subset_csv
+    from livescope_ml.gallery import NO_WARRANTY
+    from livescope_ml.synthetic import generated_images, to_pil
+    from tests.stubset import stub_dir
+
+    photo = tmp_path / "abcdef0123456789.jpg"
+    to_pil(generated_images(300, seed=3)[2]).save(photo, quality=90)
+    subset = tmp_path / "subset.csv"
+    write_subset_csv(Subset(stats=[ImageRecord("abcdef0123456789", "Ann", "https://a.example", "https://o.example",
+                                               CC_BY_2)], causal=[]), subset)
+    out = tmp_path / "gallery"
+    assert main(["gallery", "--set", str(stub_dir()), "--photo", f"rings={photo}", "--ablate", "rings=#6",
+                 "--subset", str(subset), "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.glob("*.jpg")) == [
+        "rings-coarse.jpg", "rings-fine-ablate-stub-feature-6.jpg", "rings-fine.jpg", "rings-mid.jpg"]
+    credits = (out / "ATTRIBUTION.md").read_text()
+    assert "Ann" in credits and "https://o.example" in credits and NO_WARRANTY in credits and "Changes" in credits
+    assert "rings-fine-ablate-stub-feature-6.jpg" in (out / "index.md").read_text()

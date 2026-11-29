@@ -26,6 +26,28 @@ class FeatureTable:
     dense: np.ndarray
     eligible: np.ndarray
     groups_of: np.ndarray
+    labels: tuple[str, ...] = ()  # catalog labels when known (empty: show "Feature #id")
+    shown: np.ndarray | None = None  # catalog labelShown when known
+
+    @classmethod
+    def from_catalog(cls, catalog_json: Path, shown_only: bool = False) -> "FeatureTable":
+        """From a FeatureCatalog's catalog.json (what the app reads); `shown_only` mirrors the app's default rail."""
+        import json
+
+        features = json.loads(catalog_json.read_text())["features"]
+        frequency = np.array([f["frequency"] for f in features])
+        dense = np.array([f["dense"] for f in features])
+        shown = np.array([f["labelShown"] for f in features])
+        eligible = (frequency > 0) & ~dense & (shown if shown_only else True)
+        return cls(scale=np.array([f["scale"] for f in features], dtype=np.float64), dense=dense, eligible=eligible,
+                   groups_of=np.array([f["group"] for f in features]), labels=tuple(f["label"] for f in features),
+                   shown=shown)
+
+    def name(self, feature: int, max_label: int = 40) -> str:
+        label = self.labels[feature] if self.labels else ""
+        if len(label) > max_label:
+            label = label[: max_label - 1] + "…"
+        return f"{label} (#{feature})" if label else f"Feature #{feature}"
 
     @classmethod
     def from_stats(cls, stats_dir: Path) -> "FeatureTable":

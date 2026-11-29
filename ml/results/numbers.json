@@ -1,0 +1,357 @@
+{
+ "layers": {
+  "4addb00fe6ff": {
+   "sae_id": "4addb00fe6ff",
+   "layer": 11,
+   "sc3_parity": {
+    "value": {
+     "patch_cos_mean": 0.9998712092638016,
+     "patch_cos_min": 0.9966344237327576,
+     "top10_overlap_mean": 0.9849609375,
+     "tail_rows_agree": "24/24",
+     "encoder_ane_share": 0.9932885906040269
+    },
+    "source": "artifacts/4addb00fe6ff/parity.json"
+   },
+   "mac_latency_ms": {
+    "value": {
+     "encoder_plus_topk_p50": 5.482020998897497,
+     "encoder_plus_topk_p95": 6.382785749156028,
+     "tail_batch3_p50": 0.9698540015961044,
+     "tail_batch3_p95": 1.0321791502065025,
+     "note": "Python predict() on this Mac; contract compute units; 10 warmup + 100 runs"
+    },
+    "source": "artifacts/4addb00fe6ff/parity.json"
+   },
+   "sc4": {
+    "value": {
+     "ev_coco_heldout": [
+      0.6872756705896301,
+      0.8040687591753204,
+      0.83490116131865
+     ],
+     "ev_openimages": [
+      0.6238426652226741,
+      0.7758402796729342,
+      0.8140381198874442
+     ],
+     "l0": 31.88326953125,
+     "dead": 0.0,
+     "dense": 0.002197265625,
+     "train_seconds_both_layers": 1901.2097215065733,
+     "train_tokens": 200000000
+    },
+    "source": "artifacts/4addb00fe6ff/metrics.json, metrics-openimages.json, config.json"
+   },
+   "sc9_attribution_rule": {
+    "value": {
+     "share_feature_beats_control": 0.986,
+     "median_margin": 0.14247877895832062,
+     "median_drop_feature": 0.15469929575920105,
+     "median_drop_control": 0.0005612671375274658,
+     "flip_rate_feature": 0.474,
+     "flip_rate_control": 0.08,
+     "control_available_rate": 0.97,
+     "images": 500,
+     "pass": true
+    },
+    "source": "artifacts/4addb00fe6ff/causal.json"
+   },
+   "sc9_top_mass_rule": {
+    "value": {
+     "share_feature_beats_control": 0.518,
+     "median_margin": 0.0010506808757781982,
+     "median_drop_feature": 0.022440582513809204,
+     "median_drop_control": 0.013326048851013184,
+     "flip_rate_feature": 0.198,
+     "flip_rate_control": 0.17,
+     "control_available_rate": 0.86,
+     "images": 500,
+     "pass": false
+    },
+    "source": "artifacts/4addb00fe6ff/causal-topmass-mac.json"
+   },
+   "sc12": {
+    "value": {
+     "map_change_median": 0.6539058931018731,
+     "fine_only_coverage_median": 0.181640625,
+     "top5_jaccard_median": 0.42857142857142855,
+     "pass": true
+    },
+    "source": "artifacts/4addb00fe6ff/zoom.json"
+   },
+   "sc13": {
+    "value": {
+     "coco": 0.8160000009536743,
+     "openimages": 0.7980000009536743
+    },
+    "source": "artifacts/4addb00fe6ff/metrics.json, metrics-openimages.json"
+   },
+   "slot_overflow_contract1_coco": {
+    "value": [
+     {
+      "slots": 8,
+      "active_p50": 19.0,
+      "active_p95": 26.0,
+      "overflow_patch_share": 0.997728515625,
+      "overflow_mass_share": 0.35414770777695487
+     },
+     {
+      "slots": 8,
+      "active_p50": 8.0,
+      "active_p95": 15.0,
+      "overflow_patch_share": 0.4693203125,
+      "overflow_mass_share": 0.13045606957482167
+     },
+     {
+      "slots": 16,
+      "active_p50": 4.0,
+      "active_p95": 8.0,
+      "overflow_patch_share": 0.00019140625,
+      "overflow_mass_share": 0.0001915885055923638
+     }
+    ],
+    "source": "artifacts/4addb00fe6ff/metrics.json"
+   },
+   "slot_overflow_contract2_openimages": {
+    "value": [
+     {
+      "slots": 26,
+      "active_p50": 19.0,
+      "active_p95": 27.0,
+      "overflow_patch_share": 0.0617265625,
+      "overflow_mass_share": 0.005757589210456973
+     },
+     {
+      "slots": 15,
+      "active_p50": 9.0,
+      "active_p95": 17.0,
+      "overflow_patch_share": 0.09103125,
+      "overflow_mass_share": 0.10132621904803243
+     },
+     {
+      "slots": 7,
+      "active_p50": 5.0,
+      "active_p95": 10.0,
+      "overflow_patch_share": 0.143921875,
+      "overflow_mass_share": 0.06669513238433394
+     }
+    ],
+    "source": "artifacts/4addb00fe6ff/metrics-oi-causal-contract2.json"
+   },
+   "labelling": {
+    "value": {
+     "eligible": 8033,
+     "labelled": 7952,
+     "confidence_median": 0.625,
+     "shown_at_threshold": {
+      "0.6875": 2444,
+      "0.75": 1244,
+      "0.8125": 505
+     },
+     "shown_in_catalog": 1244,
+     "catalog_threshold": 0.75
+    },
+    "source": "artifacts/4addb00fe6ff/labels/labels.json, labels/scores.json"
+   }
+  },
+  "0740cd2788a8": {
+   "sae_id": "0740cd2788a8",
+   "layer": 10,
+   "sc3_parity": {
+    "value": {
+     "patch_cos_mean": 0.9998745173215866,
+     "patch_cos_min": 0.9961053729057312,
+     "top10_overlap_mean": 0.9874511718750001,
+     "tail_rows_agree": "24/24",
+     "encoder_ane_share": 0.9926739926739927
+    },
+    "source": "artifacts/0740cd2788a8/parity.json"
+   },
+   "mac_latency_ms": {
+    "value": {
+     "encoder_plus_topk_p50": 4.993146001652349,
+     "encoder_plus_topk_p95": 5.125966051855357,
+     "tail_batch3_p50": 1.5564164968964178,
+     "tail_batch3_p95": 1.6174392989341868,
+     "note": "Python predict() on this Mac; contract compute units; 10 warmup + 100 runs"
+    },
+    "source": "artifacts/0740cd2788a8/parity.json"
+   },
+   "sc4": {
+    "value": {
+     "ev_coco_heldout": [
+      0.6954746110343724,
+      0.7952081922674695,
+      0.8198962696207424
+     ],
+     "ev_openimages": [
+      0.6444067740990977,
+      0.7771224589508552,
+      0.8041917558050962
+     ],
+     "l0": 31.88784765625,
+     "dead": 0.0,
+     "dense": 0.0015869140625,
+     "train_seconds_both_layers": 1901.2097215065733,
+     "train_tokens": 200000000
+    },
+    "source": "artifacts/0740cd2788a8/metrics.json, metrics-openimages.json, config.json"
+   },
+   "sc9_attribution_rule": {
+    "value": {
+     "share_feature_beats_control": 0.972,
+     "median_margin": 0.09328871965408325,
+     "median_drop_feature": 0.10406523942947388,
+     "median_drop_control": 0.00047838687896728516,
+     "flip_rate_feature": 0.366,
+     "flip_rate_control": 0.06,
+     "control_available_rate": 0.986,
+     "images": 500,
+     "pass": true
+    },
+    "source": "artifacts/0740cd2788a8/causal.json"
+   },
+   "sc9_top_mass_rule": {
+    "value": {
+     "share_feature_beats_control": 0.52,
+     "median_margin": 0.0003057420253753662,
+     "median_drop_feature": 0.007332980632781982,
+     "median_drop_control": 0.006471604108810425,
+     "flip_rate_feature": 0.152,
+     "flip_rate_control": 0.14,
+     "control_available_rate": 0.892,
+     "images": 500,
+     "pass": false
+    },
+    "source": "artifacts/0740cd2788a8/causal-topmass-mac.json"
+   },
+   "sc12": {
+    "value": {
+     "map_change_median": 0.7129120879120879,
+     "fine_only_coverage_median": 0.17578125,
+     "top5_jaccard_median": 0.42857142857142855,
+     "pass": true
+    },
+    "source": "artifacts/0740cd2788a8/zoom.json"
+   },
+   "sc13": {
+    "value": {
+     "coco": 0.7659999995231629,
+     "openimages": 0.7960000014305115
+    },
+    "source": "artifacts/0740cd2788a8/metrics.json, metrics-openimages.json"
+   },
+   "slot_overflow_contract1_coco": {
+    "value": [
+     {
+      "slots": 8,
+      "active_p50": 19.0,
+      "active_p95": 27.0,
+      "overflow_patch_share": 0.997763671875,
+      "overflow_mass_share": 0.3742621757817884
+     },
+     {
+      "slots": 8,
+      "active_p50": 8.0,
+      "active_p95": 15.0,
+      "overflow_patch_share": 0.482853515625,
+      "overflow_mass_share": 0.14619957229481068
+     },
+     {
+      "slots": 16,
+      "active_p50": 3.0,
+      "active_p95": 7.0,
+      "overflow_patch_share": 5.2734375e-05,
+      "overflow_mass_share": 3.684401863317699e-05
+     }
+    ],
+    "source": "artifacts/0740cd2788a8/metrics.json"
+   },
+   "slot_overflow_contract2_openimages": {
+    "value": [
+     {
+      "slots": 26,
+      "active_p50": 20.0,
+      "active_p95": 28.0,
+      "overflow_patch_share": 0.08575,
+      "overflow_mass_share": 0.0067292855187761035
+     },
+     {
+      "slots": 15,
+      "active_p50": 10.0,
+      "active_p95": 18.0,
+      "overflow_patch_share": 0.1289140625,
+      "overflow_mass_share": 0.05536445798339706
+     },
+     {
+      "slots": 7,
+      "active_p50": 4.0,
+      "active_p95": 8.0,
+      "overflow_patch_share": 0.0859140625,
+      "overflow_mass_share": 0.04163778900427003
+     }
+    ],
+    "source": "artifacts/0740cd2788a8/metrics-oi-causal-contract2.json"
+   },
+   "labelling": {
+    "value": {
+     "eligible": 8033,
+     "labelled": 7946,
+     "confidence_median": 0.59375,
+     "shown_at_threshold": {
+      "0.6875": 1998,
+      "0.75": 971,
+      "0.8125": 352
+     },
+     "shown_in_catalog": 971,
+     "catalog_threshold": 0.75
+    },
+    "source": "artifacts/0740cd2788a8/labels/labels.json, labels/scores.json"
+   }
+  }
+ },
+ "project": {
+  "gpu_rental_total_cost_usd": {
+   "value": 2.126,
+   "source": "docs/plans/livescope-r1.report.md (credit delta, one RTX 5090 session)"
+  },
+  "vast_credit_after_usd": {
+   "value": 6.159,
+   "source": "docs/plans/livescope-r1.report.md"
+  },
+  "gpu_session_minutes": {
+   "value": 184,
+   "source": "docs/plans/livescope-r1.report.md (timeline 00:27-03:31 KST)"
+  },
+  "training_tokens_per_layer": {
+   "value": 200000000,
+   "source": "docs/plans/livescope-r1.report.md"
+  },
+  "vlm_labelling_requests_per_layer": {
+   "value": "about 24,000 (8,033 labels + ~16,000 scoring + relabel)",
+   "source": "docs/plans/livescope-r1.report.md"
+  },
+  "ios_release_app_size_mb": {
+   "value": 94.2,
+   "source": "docs/plans/livescope-w3-app.report.md (scripts/size-report.sh, SC11)"
+  },
+  "device_encoder_plus_topk_latency": {
+   "value": "needs manual check (iPhone 16 Pro)",
+   "source": "SC1, device only"
+  },
+  "device_camera_fps": {
+   "value": "needs manual check (iPhone 16 Pro)",
+   "source": "SC1, device only"
+  },
+  "device_stability_sc7_sc8": {
+   "value": "needs manual check (iPhone 16 Pro)",
+   "source": "SC7/SC8, device only"
+  }
+ },
+ "figures": [
+  "figures/ev-per-level.png",
+  "figures/sc9-drop-distribution.png",
+  "figures/feature-frequency.png"
+ ]
+}
