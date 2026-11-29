@@ -85,7 +85,7 @@ private struct BrowserSheet: View {
         NavigationStack(path: $path) {
             FeatureBrowserView(
                 catalog: model.catalog, images: model.catalogImages, missingReason: model.catalogMissingReason,
-                onOpen: { path.append($0) }, onClose: { model.sheet = nil })
+                initialQuery: model.browserInitialQuery, onOpen: { path.append($0) }, onClose: { model.sheet = nil })
                 .toolbar(.hidden)
                 .navigationDestination(for: Int.self) { feature in
                     if let catalog = model.catalog, let images = model.catalogImages {

@@ -47,6 +47,7 @@ public struct LevelControl: View {
         #endif
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Feature level")
+        .accessibilityIdentifier("levelControl")
         .accessibilityValue("\(level.title), \(level.dictionaryCount) features")
         .accessibilityAdjustableAction { direction in
             switch direction {

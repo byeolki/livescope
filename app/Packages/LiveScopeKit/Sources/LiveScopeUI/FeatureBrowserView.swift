@@ -152,7 +152,11 @@ public struct FeatureBrowserView: View {
     @State private var filter = BrowserLevelFilter.all
     @State private var showUnlabelled = false
 
-    public init(catalog: FeatureCatalog?, images: CatalogImages?, missingReason: String?, onOpen: @escaping (Int) -> Void, onClose: @escaping () -> Void) {
+    public init(
+        catalog: FeatureCatalog?, images: CatalogImages?, missingReason: String?, initialQuery: String = "",
+        onOpen: @escaping (Int) -> Void, onClose: @escaping () -> Void
+    ) {
+        _query = State(initialValue: initialQuery)
         self.catalog = catalog
         self.images = images
         self.missingReason = missingReason
@@ -257,6 +261,7 @@ struct ToggleChip: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled)
         .opacity(isEnabled ? 1 : 0.6)
+        .accessibilityLabel(title)
         .accessibilityValue(isOn ? "On" : "Off")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

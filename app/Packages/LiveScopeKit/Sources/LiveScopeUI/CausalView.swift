@@ -129,6 +129,7 @@ public struct CausalPanel: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("causalHeader")
     }
 
     private var controlText: String {
@@ -191,6 +192,7 @@ struct ReadoutRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("readoutRow")
     }
 
     private var barColor: Color {

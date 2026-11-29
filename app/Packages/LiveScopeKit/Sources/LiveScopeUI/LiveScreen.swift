@@ -80,6 +80,7 @@ public struct LiveScreen: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Camera image")
+            .accessibilityIdentifier("cameraImage")
             .accessibilityHint(isInspectable ? "Double-tap to inspect the centre patch" : "")
             .accessibilityAction { if isInspectable { actions.inspect(grid.patchCount / 2 + grid.side / 2) } }
             if let symbol = cameraSymbol {

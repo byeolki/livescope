@@ -222,6 +222,8 @@ struct PrimaryButton: View {
 /// "Ablate" as a control, not bare text (house-style 17): mono small caps in a hairline capsule, the same in S2
 /// rows and S4; the tap target stays 44 pt.
 struct AblateButton: View {
+    /// The feature it removes, for VoiceOver ("Ablate dog nose").
+    let featureName: String
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -239,7 +241,7 @@ struct AblateButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Ablate")
+        .accessibilityLabel("Ablate \(featureName)")
     }
 }
 
@@ -256,3 +258,4 @@ struct QuietButton: View {
             .buttonStyle(.plain)
     }
 }
+

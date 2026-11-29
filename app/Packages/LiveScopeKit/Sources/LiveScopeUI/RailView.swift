@@ -102,6 +102,7 @@ struct RailChip: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.accessibilityText(for: item))
+        .accessibilityIdentifier("railItem")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 

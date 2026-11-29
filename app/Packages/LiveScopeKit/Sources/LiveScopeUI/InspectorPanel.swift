@@ -109,6 +109,7 @@ public struct InspectorPanel: View {
                     .foreground(Palette.secondaryText)
             }
             .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("inspectorHeader")
             .accessibilityLabel("Patch \(inspection.patch / inspection.gridSide + 1)·\(inspection.patch % inspection.gridSide + 1), \(subtitle)")
             Spacer()
             PrimaryButton(title: "Resume", action: onResume)
@@ -157,8 +158,7 @@ struct InspectorRowView: View {
         HStack(spacing: Tokens.Space.xs) {
             openButton
             // The row's two actions are sibling buttons: open S4, or ablate on this frozen frame (01 S2).
-            AblateButton(action: onAblate)
-                .accessibilityLabel("Ablate \(row.row.name)")
+            AblateButton(featureName: row.row.name, action: onAblate)
         }
     }
 

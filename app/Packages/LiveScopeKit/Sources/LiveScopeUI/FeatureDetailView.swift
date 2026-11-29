@@ -75,7 +75,7 @@ public struct FeatureDetailView: View {
                 ScrollView { bodyContent }
             }
             HStack {
-                AblateButton(action: onAblate)
+                AblateButton(featureName: detail.title, action: onAblate)
                 Spacer()
                 PrimaryButton(title: "Find in camera", systemImage: "scope", action: onFindInCamera)
             }

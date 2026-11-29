@@ -55,6 +55,10 @@ public final class LiveViewModel {
     private var causalReturn: Inspection?
     /// A debug capture scenario still to apply after the first analysed frame.
     private var pendingScenario: CaptureScenario?
+    /// QA capture of S5 `computing`: the readout is never started.
+    private var holdsCausalReadout = false
+    /// The search text S3 opens with (QA captures); empty in normal use.
+    public private(set) var browserInitialQuery = ""
     private var level: MatryoshkaLevel { content.level }
     private var wantsCamera = false
 
@@ -62,6 +66,10 @@ public final class LiveViewModel {
         self.configuration = configuration
         samples = SamplePhotoSource(photoURLs: configuration.samplePhotoURLs)
         content = LiveScreenContent(phase: .awaitingStart)
+        if configuration.resetsSettings {
+            UserDefaults.standard.removeObject(forKey: Self.settingsKey)
+            UserDefaults.standard.removeObject(forKey: Self.firstLaunchKey)
+        }
         settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
             ?? AppSettings(isDebugBuild: configuration.showsHUD)
         do {
@@ -86,6 +94,8 @@ public final class LiveViewModel {
         if let scenario = configuration.scenario {
             pendingScenario = scenario
             content.level = scenario.level
+            browserInitialQuery = scenario.query ?? ""
+            if applyLaunchOnlyState(scenario.state) { return }
             enterSampleMode()
             selectSample(scenario.sampleIndex)
             return
@@ -335,7 +345,11 @@ public final class LiveViewModel {
             causalReturn = nil
             content.causal = causal
             causalDisplay = ReadoutDisplay()
-            Task { await engine?.setFrozen(false) }
+            Task {
+                await engine?.setFrozen(false)
+                // A sample photo is a single frame: deliver it again so the live readout runs on it.
+                if content.phase == .sampleMode { samples.select(content.selectedSample) }
+            }
         } else {
             causal.mode = .frozen
             content.causal = causal
@@ -348,7 +362,7 @@ public final class LiveViewModel {
 
     /// Frozen: one readout on the frame on screen; the numbers stay fixed (05 section 8).
     private func frozenReadout() async {
-        guard let analysis = latestAnalysis, let causal = content.causal else { return }
+        guard !holdsCausalReadout, let analysis = latestAnalysis, let causal = content.causal else { return }
         let choice = pickControl(for: causal.feature, in: analysis)
         guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
         do {
@@ -506,11 +520,12 @@ public final class LiveViewModel {
                 let loaded = try await ModelSet.load(from: urls) { step in
                     Task { @MainActor in self.showLoading(step: step, isFirstLaunch: isFirstLaunch) }
                 }
+                try Task.checkCancellation()
                 UserDefaults.standard.set(true, forKey: Self.firstLaunchKey)
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
                 presenter = makePresenter(loaded)
-                causalEngine = Self.makeCausalEngine(loaded, catalogDirectory: urls.catalogDirectory)
+                causalEngine = configuration.fault == .decoderMissing ? nil : Self.makeCausalEngine(loaded, catalogDirectory: urls.catalogDirectory)
                 content.gridSide = loaded.contract.grid.side
                 content.isInterimCatalog = loaded.catalog.interim
                 presenter?.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
@@ -521,6 +536,8 @@ public final class LiveViewModel {
             } catch {
                 Self.logger.error("model load failed: \(String(describing: error), privacy: .public)")
                 content.phase = .modelError(reason: String(describing: error))
+                // QA capture of S3 `catalogMissing`: no frame is ever analysed, so open the browser here.
+                if pendingScenario?.state == .browserCatalogMissing { sheet = .browser }
             }
         }
     }
@@ -574,6 +591,10 @@ public final class LiveViewModel {
     /// Debug captures: open the scenario's screen on the frame just analysed.
     private func applyScenario(_ scenario: CaptureScenario) {
         guard let analysis = latestAnalysis, let catalog else { return }
+        if let state = scenario.state {
+            applyScenarioState(state, featureLabel: scenario.featureLabel, analysis: analysis, catalog: catalog)
+            return
+        }
         let strongestRailFeature = content.rail.compactMap { $0 }.max { $0.strength < $1.strength }?.feature
         switch scenario.then {
         case .inspect:
@@ -590,6 +611,94 @@ public final class LiveViewModel {
             if let feature = strongestRailFeature { openCausal(feature) }
         case nil:
             break
+        }
+    }
+
+    /// QA: states shown before any frame is analysed. Returns true when the launch should stop there.
+    private func applyLaunchOnlyState(_ state: ScreenState?) -> Bool {
+        switch state {
+        case .introDefault:
+            pendingScenario = nil
+            showIntro()
+            return true
+        case .liveLoadingModel:
+            // Hold the first-launch loading screen: models never finish loading for this capture.
+            loadTask?.cancel()
+            pendingScenario = nil
+            content.phase = .loadingModel(step: .visionModel, isFirstLaunch: true)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// QA (`-livescopeScenario "state=<state>"`): opens `state` on the real analysis of the sample photo, through the
+    /// same actions a person would use where they exist. States the simulator cannot reach (thermal, no camera
+    /// access, a blank scene, a readout still computing) set only the one field that state differs by.
+    private func applyScenarioState(_ state: ScreenState, featureLabel: String?, analysis: FrameAnalysis, catalog: FeatureCatalog) {
+        let active = analysis.featureMax.indices.filter { analysis.featureMax[$0] > 0 }
+        let named = featureLabel.flatMap { label in
+            active.filter { catalog.features[$0].label == label }.max { analysis.featureMax[$0] < analysis.featureMax[$1] }
+        }
+        let strongestRail = content.rail.compactMap { $0 }.max { $0.strength < $1.strength }?.feature
+        let causalFeature = named ?? strongestRail
+        let freeze = { () -> Void in Task { await self.engine?.setFrozen(true) } }
+        switch state {
+        case .liveLive:
+            content.phase = .live
+            freeze()
+        case .liveFrozen, .inspectorDefault:
+            content.phase = .live
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+        case .inspectorFrozenSample:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+        case .inspectorEmpty:
+            let empty = (0..<analysis.frame.patchCount).first {
+                InspectorRows.make(frame: analysis.frame, patch: $0, level: level, catalog: catalog, showUnlabelled: settings.showsUnlabelled).isEmpty
+            }
+            inspect(empty ?? 0)
+        case .liveNoFeatures:
+            content.phase = .live
+            content.rail = Array(repeating: nil, count: FeatureStabilizer.railCount)
+            content.isNothingStandingOut = true
+            freeze()
+            if let frame = latestFrame { renderer?.render(FrameContent(pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay)) }
+        case .liveCameraDenied:
+            content.phase = .cameraDenied
+            freeze()
+        case .liveCameraUnavailable:
+            content.phase = .cameraUnavailable(reason: "No camera was found on this device.")
+            freeze()
+        case .liveThermalReduced, .liveThermalPaused:
+            content.phase = .live
+            content.thermalNotice = state == .liveThermalReduced ? .reduced : .paused
+            freeze()
+        case .liveSampleMode, .liveModelError, .liveLoadingModel, .introDefault:
+            break
+        case .browserDefault, .browserNoResults, .browserCatalogMissing:
+            sheet = .browser
+        case .featureDetailDefault, .featureDetailUnlabelled, .featureDetailDense:
+            let candidates = active.filter {
+                let entry = catalog.features[$0]
+                return switch state {
+                case .featureDetailDense: entry.dense
+                case .featureDetailUnlabelled: !entry.labelShown && !entry.dense
+                default: entry.labelShown && !entry.dense
+                }
+            }
+            let feature = named ?? candidates.max { analysis.featureMax[$0] < analysis.featureMax[$1] }
+            if let feature { sheet = .detail(feature) }
+        case .causalFrozen, .causalLive, .causalComputing, .causalTailError:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+            holdsCausalReadout = state == .causalComputing
+            if let causalFeature { openCausal(causalFeature) }
+            if state == .causalLive { toggleCausalMode() }
+        case .causalInactive:
+            let silent = catalog.features.indices.first { catalog.features[$0].labelShown && analysis.featureMax[$0] == 0 }
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+            if let silent { openCausal(silent) }
+        case .settingsDefault:
+            sheet = .settings
         }
     }
 

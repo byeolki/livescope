@@ -17,6 +17,10 @@ public struct LaunchConfiguration: Sendable {
     public var launchState: ScreenState?
     /// From `-livescopeScenario <steps>` (debug captures): drive real models on a sample photo to a screen.
     public var scenario: CaptureScenario?
+    /// From `-livescopeFault <name>` (debug QA): a missing resource, so error screens run for real.
+    public var fault: LaunchFault?
+    /// From `-livescopeResetSettings` (UI tests): start as a first launch, with default settings and the intro.
+    public var resetsSettings = false
 
     public init(
         modelURLs: ModelURLs, samplePhotoURLs: [URL], fixtureAnalysisURL: URL?, fixtureCatalogDirectory: URL?, showsHUD: Bool,
@@ -46,10 +50,19 @@ public struct LaunchConfiguration: Sendable {
         let photos = (try? FileManager.default.contentsOfDirectory(at: resources.appending(path: "SamplePhotos"), includingPropertiesForKeys: nil))?
             .filter { ["jpg", "jpeg", "png", "heic"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
-        return LaunchConfiguration(
+        var configuration = LaunchConfiguration(
             modelURLs: ModelURLs(bundleResources: resources), samplePhotoURLs: photos.isEmpty ? [fixtureFrame] : photos,
             fixtureAnalysisURL: resources.appending(path: "frame-analysis.json"),
             fixtureCatalogDirectory: resources.appending(path: "StubCatalog"), showsHUD: showsHUD,
             launchState: launchState(from: arguments), scenario: CaptureScenario(arguments: arguments))
+        configuration.fault = LaunchFault(arguments: arguments)
+        configuration.resetsSettings = arguments.contains("-livescopeResetSettings")
+        let missing = resources.appending(path: "missing-for-qa")
+        switch configuration.fault {
+        case .modelMissing: configuration.modelURLs.encoder = missing
+        case .catalogMissing: configuration.modelURLs.catalogDirectory = missing
+        case .decoderMissing, nil: break
+        }
+        return configuration
     }
 }
