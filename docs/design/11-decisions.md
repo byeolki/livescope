@@ -153,3 +153,6 @@ Part of the LiveScope design (index: [livescope-design.md](livescope-design.md))
 
 ### ADR-048 Layer 11 for M1
 - 2026-11-29, accepted (owner, delegated default). Layer 11 (`4addb00fe6ff`) is the read point: EV_8192 0.835 vs 0.820, SC13 0.816 vs 0.766, larger causal drop, 1,244 vs 971 shown labels. The causal tail has one block (block 12) before the head instead of two (ADR-003 trade-off). The 12/5 SC5 review can still overturn it; layer 10 (`0740cd2788a8`) stays exported as the alternative.
+
+### ADR-049 Accept the residual slot overflow at 26/15/7
+- 2026-11-29, tentative (conductor). On the 500 Open Images causal images, the activation mass outside the 26/15/7 slots is 0.6% / 10.1% / 6.7% (G0 / G1 / G2) at layer 11 and 0.7% / 5.5% / 4.2% at layer 10. The 5% rule is defined on the COCO held-out set, which was destroyed with the rental, and in R1 Open Images showed more overflow than COCO (G1 18% vs 13%). Overflow affects only ranking (rail, inspector, Map); Spotlight, ablation and the control read full `z` columns. So the slots stay at 26/15/7 (48, the cap) and no contract 3 is issued now. Revisit if a later rental re-measures on COCO above 5%, or if the inspector visibly misses features in the owner's device checks. Rejected for now: raising the 48-slot cap (contract churn during week 2 for a ranking-only effect).

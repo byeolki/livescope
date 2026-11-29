@@ -20,7 +20,7 @@ Hackathon: Arbiter Hacks V1, General track, deadline 2026-12-21 14:00 KST; crite
 | [08-demo-and-writeup.md](08-demo-and-writeup.md) | rules, video shot list and production plan, writeup outline, README and gallery |
 | [09-schedule.md](09-schedule.md) | milestones, day plan, GPU rentals, cut tiers, open questions for the owner |
 | [10-risks.md](10-risks.md) | risks, mitigations, measured fallback triggers |
-| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-048) |
+| [11-decisions.md](11-decisions.md) | decision log (ADR-001 to ADR-049) |
 | [12-licensing.md](12-licensing.md) | licences and attribution |
 
 Research behind the decisions: [spike-coreml-export.md](../research/spike-coreml-export.md), [spike-sae-throughput.md](../research/spike-sae-throughput.md), [spike-labeling.md](../research/spike-labeling.md). Reviews: `docs/reviews/2026-11-28-design-fable-5-2.json`, `docs/reviews/2026-11-28-verify-opus-5.json`, `docs/reviews/2026-11-28-round2-fable-5-2.json`. Week-1 plans are `ready-for-implementation`; later plans stay drafts until their milestone. Plans: `docs/plans/livescope-w{1,2,3}-{ml,app}.md`, `livescope-w2-video.md`, `livescope-w4-ship.md`.
@@ -64,3 +64,4 @@ Full list with IDs SC1-SC13 in [01-product.md](01-product.md) section 4, test ma
 | 1.3-draft | 2026-11-29 | R1+R2 done in one rental ($2.13 of the $7 cap): SC3, SC4 and SC12 pass at layers 10 and 11; SC9 fails (RISK-7, owner decision pending); SC13 0.77 / 0.82 below its 0.85 target; RISK-18 fired, so contract 2 with top-k slots 26/15/7 (ADR-046). |
 | 1.3.1-draft | 2026-11-29 | w2-app feedback recorded: scores kept warm for all groups, Off enter ratio 1.0, rail bars relative to the strongest member, in-layout inspector panel, SwiftUI patch outline, chips grow in their own slot (05 sections 4-5, 01 F4). |
 | 1.4-draft | 2026-11-29 | SC9 rule: feature chosen by activation x gradient of the predicted class, plus SC9b on demo features (ADR-047); layer 11 confirmed for M1 (ADR-048); week-2 branches merged. |
+| 1.4.1-draft | 2026-11-29 | SC9 re-run on the Mac under ADR-047 passes (layer 11: share 0.986, margin 0.143); residual slot overflow at 26/15/7 accepted for now (ADR-049). |
