@@ -3,7 +3,7 @@
 - Plan: [livescope-w3-app.md](livescope-w3-app.md) (draft, approved to proceed by the conductor)
 - Branch: `work/app` (rebased on `origin/main` c8ea14e), local commits only, not pushed
 - Date: 2026-11-29
-- Status: **A (signing) done; T1, T2, T3 and T5 done.** T4 (stabiliser tuning) and T6 (capture build) need the owner's device data and were skipped as instructed. One acceptance item is open: the absolute original-row readout differs from the w1-ml demo image by up to 0.031 (see T1).
+- Status: **A (signing) done; T1, T2, T3 and T5 done.** T4 (stabiliser tuning) and T6 (capture build) need the owner's device data and were skipped as instructed. T1's readout acceptance passes against livescope-ml's Core ML reference for the same input file.
 
 ## A. Signing (owner team K238X2NK58)
 
@@ -34,29 +34,27 @@ Also in these commits:
 - **Capture tooling:** a debug `-livescopeScenario "sample=N;level=…;then=inspect|browser|detail|ablate"` launch argument. It made the owner's screenshot set (`/tmp/livescope-shots/INDEX.md`) with real models and no UI automation.
 - **Bug fix:** a sample photo selected while the models were still loading was drawn but never analysed; it is now delivered again once they load.
 
-## T1 acceptance against w1-ml
+## T1 acceptance against livescope-ml
 
-Reference: `artifacts/4addb00fe6ff/demo-images/fixture-frame-fine.png`, the same fixture frame. Its numbers are read from the image, at 2 decimals.
+Reference: `artifacts/4addb00fe6ff/readout-coreml.json`, entry `stub-fixture-frame.jpg`. Its sha256 (`43a4d9f8…`) is identical to the app's `Fixtures/frame.jpg`. Level Fine, feature #6368, control #1648, Core ML fp16. Values are on the original's top 3 classes.
 
-| | app (shipped fp16 Core ML) | w1-ml image |
-|-|-|-|
-| top 3 | digital clock, envelope, cash machine | same |
-| original | 0.279 / 0.129 / 0.067 | 0.26 / 0.16 / 0.06 |
-| change without #6368 | +0.009 / −0.006 / +0.007 | +0.01 / −0.01 / +0.01 |
-| change without #1648 | −0.020 / +0.023 / −0.002 | −0.02 / +0.03 / 0.00 |
+| row | app | Core ML reference | largest gap |
+|-|-|-|-|
+| original | 0.279 / 0.129 / 0.067 | 0.277 / 0.137 / 0.068 | 0.008 |
+| without #6368 | 0.287 / 0.123 / 0.074 | 0.285 / 0.130 / 0.076 | 0.007 |
+| without #1648 | 0.259 / 0.151 / 0.066 | 0.255 / 0.159 / 0.067 | 0.008 |
 
-- **The edit agrees.** The changes the edits cause agree within 0.02 (tested). That is the part this code owns.
-- **The absolute original row does not.** It differs by up to 0.031 ("envelope"), so the plan's "original-row probabilities within 0.02" fails.
-  - The gap is the same with ANE or CPU and with vImage or PIL preprocessing, so it is not in the app's edit or preprocessing. Most likely the image was computed with PyTorch fp32 rather than the shipped fp16 models.
-  - It is kept visible as a `withKnownIssue` test, not loosened. **Question for livescope-ml: which model and precision produced the demo image?**
-- **The control choice is a near-tie.** The app picks #250, w1-ml picked #1648. Both satisfy the 0.5x-2x windows (tested); #250 is nearer on mass in the app's fp16 numbers (Δ3.9 vs Δ7.9), and with PIL input the app also picks #1648.
+- **All rows pass at 0.02**, so the earlier known issue is gone. The top 3 are digital clock, envelope and cash machine.
+- **Cause of the earlier gap:** a different input file, not the backend. The w1-ml demo image used a quality-92 re-save of the frame (livescope-ml b859996), while the app tests the original quality-95 stub frame.
+- **Edit changes:** they also match within 0.02 (tested).
+- **Control choice is a near-tie.** On its own numbers the app's picker chooses #250 while livescope-ml chose #1648. Both satisfy the 0.5x-2x windows (tested); #250 is nearer on mass in the app's vImage-preprocessed fp16 numbers (Δ3.9 vs Δ7.9).
 - **Named top-1 on owner photos is not run.** `ml/tests/fixtures/owner-photos/` still holds only its README (ADR-040).
 
 ## Tests
 
 | Command | Result |
 |-|-|
-| `cd app/Packages/LiveScopeKit && swift test` | pass: 129 tests / 30 suites (1 known issue, above) + 29 / 12 snapshot and UI tests |
+| `cd app/Packages/LiveScopeKit && swift test` | pass: 129 tests / 30 suites + 29 / 12 snapshot and UI tests, no known issues |
 | `xcodebuild test -scheme LiveScopeKit -destination 'platform=iOS Simulator,id=76755624-BEF1-4B6F-84BD-341712722A46'` | pass: same counts, references compared at 0.03% |
 | `scripts/size-report.sh` (iOS Release archive, team-signed, nothing installed) | 94.2 MB, SC11 pass |
 | signed device build, `install-device.sh` refusal, `build-mac.sh` | as in section A |
@@ -84,5 +82,5 @@ New tests:
 
 ## Open questions
 
-1. livescope-ml: which model and precision produced the demo-image readouts (0.031 gap on the original row)?
+1. ~~Demo-image readout gap~~ Resolved 2026-11-29: a different input file (quality-92 re-save); the test now uses livescope-ml's Core ML reference for the same file.
 2. Owner photos for the S0 still, the sample set and the named-top-1 fixtures (ADR-040) are still pending.

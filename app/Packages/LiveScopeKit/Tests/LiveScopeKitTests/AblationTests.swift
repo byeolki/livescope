@@ -140,18 +140,19 @@ struct CausalReadoutTests {
     }
 }
 
-/// T1 acceptance on the confirmed layer-11 set: the stub fixture frame against the w1-ml `demo-image` readout
-/// (`artifacts/4addb00fe6ff/demo-images/fixture-frame-fine.png`; numbers read from that image, 2 decimals).
+/// T1 acceptance on the confirmed layer-11 set: the stub fixture frame against livescope-ml's Core ML fp16 readout of
+/// the same file (`artifacts/4addb00fe6ff/readout-coreml.json`, entry `stub-fixture-frame.jpg`, sha256 43a4d9f8…,
+/// level fine: feature #6368, control #1648; values on the original's top 3 classes).
 @Suite(.enabled(if: CausalArtifacts.isLayer11SetInstalled, "install the layer-11 set: scripts/fetch-artifacts.sh …/artifacts/4addb00fe6ff"))
 struct CausalAcceptanceTests {
     static let tolerance: Float = 0.02
     static let feature = 6368
-    /// The control w1-ml used; the app's own picker may choose #250 instead (a near-tie on mass, see below).
+    /// The control livescope-ml used; the app's own picker may choose #250 instead (a near-tie on mass, see below).
     static let mlControl = 1648
     static let expectedClasses = ["digital clock", "envelope", "cash machine"]
-    static let mlOriginal: [Float] = [0.26, 0.16, 0.06]
-    static let mlAblated: [Float] = [0.27, 0.15, 0.07]
-    static let mlControlRow: [Float] = [0.24, 0.19, 0.06]
+    static let mlOriginal: [Float] = [0.27655, 0.1369, 0.0683]
+    static let mlAblated: [Float] = [0.28536, 0.1296, 0.0756]
+    static let mlControlRow: [Float] = [0.25454, 0.1593, 0.0669]
 
     func readout(control: ControlChoice) async throws -> (CausalReadout, FrameAnalysis, ModelSet) {
         let models = try await TestArtifacts.modelSet()
@@ -169,8 +170,8 @@ struct CausalAcceptanceTests {
         return (readout, analysis, models)
     }
 
-    /// What the app's code owns: the change each edit causes matches w1-ml's within 0.02.
-    @Test func `the ablation and control edits move the readout like w1-ml's`() async throws {
+    /// The change each edit causes matches livescope-ml's within 0.02.
+    @Test func `the ablation and control edits move the readout like livescope-ml's`() async throws {
         let (readout, _, models) = try await readout(control: .matched(Self.mlControl))
         let top = readout.topClasses()
         #expect(top.map { models.catalogBundle.classes[$0] } == Self.expectedClasses)
@@ -178,14 +179,14 @@ struct CausalAcceptanceTests {
         let controlDelta = top.map { readout.control[$0] - readout.original[$0] }
         let mlAblationDelta = zip(Self.mlAblated, Self.mlOriginal).map { $0 - $1 }
         let mlControlDelta = zip(Self.mlControlRow, Self.mlOriginal).map { $0 - $1 }
-        print("ablation delta \(ablationDelta), w1-ml \(mlAblationDelta); control delta \(controlDelta), w1-ml \(mlControlDelta)")
+        print("ablation delta \(ablationDelta), livescope-ml \(mlAblationDelta); control delta \(controlDelta), livescope-ml \(mlControlDelta)")
         #expect(zip(ablationDelta, mlAblationDelta).allSatisfy { abs($0 - $1) <= Self.tolerance })
         #expect(zip(controlDelta, mlControlDelta).allSatisfy { abs($0 - $1) <= Self.tolerance })
     }
 
     /// Both #250 and #1648 satisfy the control windows; "nearest on mass" picks between them on differences of a few
-    /// units of mass, so the app (fp16 Core ML) and w1-ml can legitimately differ here.
-    @Test func `the control picker follows the rule, and w1-ml's choice also qualifies`() async throws {
+    /// units of mass, so the app (fp16 Core ML) and livescope-ml can legitimately differ here.
+    @Test func `the control picker follows the rule, and livescope-ml's choice also qualifies`() async throws {
         let (_, analysis, models) = try await readout(control: .randomDirection)
         let choice = ControlPicker.pick(
             for: Self.feature, featureSum: analysis.featureSum, featureCount: analysis.featureCount,
@@ -203,15 +204,17 @@ struct CausalAcceptanceTests {
         #expect(pickedDistance <= mlDistance)
     }
 
-    /// The unedited original row differs from w1-ml's by up to 0.031 (envelope 0.13 vs 0.16) whatever the app's
-    /// preprocessing or compute unit, so the gap sits in how the demo-image readout was computed, not in the edit.
-    /// Kept visible as a known issue until livescope-ml confirms which model and precision produced the image.
-    @Test func `the original row matches the demo-image within 0.02`() async throws {
+    /// Original, ablated and control rows match livescope-ml's Core ML readout of the same file within 0.02.
+    @Test func `the readout rows match the Core ML reference within 0.02`() async throws {
         let (readout, _, _) = try await readout(control: .matched(Self.mlControl))
-        let original = readout.topClasses().map { readout.original[$0] }
-        print("original \(original), w1-ml \(Self.mlOriginal)")
-        withKnownIssue("w1-ml demo-image readout differs from the shipped fp16 Core ML models by up to 0.031") {
-            #expect(zip(original, Self.mlOriginal).allSatisfy { abs($0 - $1) <= Self.tolerance })
+        let top = readout.topClasses()
+        for (row, reference, name) in [
+            (readout.original, Self.mlOriginal, "original"), (readout.ablated, Self.mlAblated, "without #6368"),
+            (readout.control, Self.mlControlRow, "without #1648"),
+        ] {
+            let actual = top.map { row[$0] }
+            print("\(name) \(actual), Core ML reference \(reference)")
+            #expect(zip(actual, reference).allSatisfy { abs($0 - $1) <= Self.tolerance }, "\(name): \(actual) vs \(reference)")
         }
     }
 }
