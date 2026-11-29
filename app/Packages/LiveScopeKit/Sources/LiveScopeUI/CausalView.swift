@@ -181,7 +181,9 @@ struct ReadoutRow: View {
                             .foreground(Palette.secondaryText)
                             .lineLimit(1)
                         Spacer(minLength: Tokens.Space.xs)
-                        Text(index < values.count ? String(format: "%.2f", values[index]) : "")
+                        // A space while computing keeps the line's height, so the panel (and the image above it) does
+                        // not jump when the readout arrives.
+                        Text(index < values.count ? String(format: "%.2f", values[index]) : " ")
                             .font(Tokens.TypeScale.numeric)
                             .foreground(Palette.primaryText)
                     }
