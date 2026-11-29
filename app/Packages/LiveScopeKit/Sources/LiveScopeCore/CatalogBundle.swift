@@ -80,6 +80,13 @@ public struct CatalogBundle: Sendable {
             attributions: try decode([Attribution].self, "attributions.json"), classes: try decode([String].self, "classes.json"))
     }
 
+    /// Loads `decoder.f16` from a catalog folder: the feature directions the causal view subtracts.
+    public static func loadDecoder(from directory: URL, featureCount: Int, width: Int) throws -> DecoderDirections {
+        let url = directory.appending(path: "decoder.f16")
+        guard FileManager.default.fileExists(atPath: url.path) else { throw LoadError.missingFile("decoder.f16") }
+        return try DecoderDirections(data: Data(contentsOf: url, options: .alwaysMapped), featureCount: featureCount, width: width)
+    }
+
     /// JPEG bytes of thumbnail `index` of `feature`, or nil when the feature has fewer thumbnails.
     public func thumbnailData(feature: Int, index: Int) -> Data? {
         let entries = catalog.features[feature].thumbs

@@ -2,11 +2,12 @@ import LiveScopeCore
 import LiveScopeEngine
 import SwiftUI
 
-/// The HUD text line under the top bar (01 S1): fps, model p50/p95, thermal state.
+/// The debug HUD (01 S1): one tiny mono line of fps, model p50/p95 and thermal state in a corner of the image; the
+/// SC7/SC8 counters add a second line only when their debug setting is on.
 struct HUDView: View {
     let statistics: EngineStatistics
     var isInterimCatalog = false
-    /// Debug builds only: the SC7 and SC8 counters (05 section 5.5).
+    /// Debug builds with the counters setting on: the SC7 and SC8 counters (05 section 5.5).
     var counters: StabilityCounters?
 
     var body: some View {
@@ -14,8 +15,12 @@ struct HUDView: View {
             Text(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
             if let counters { Text(Self.text(for: counters)) }
         }
-        .font(Tokens.TypeScale.numeric)
-        .foregroundStyle(Palette.overCameraSecondaryText)
+        .font(Tokens.TypeScale.hud)
+        .foregroundStyle(Palette.glassSecondaryText)
+        .padding(.horizontal, Tokens.Space.xxs + 2)
+        .padding(.vertical, 2)
+        .glassPanel(cornerRadius: 4)
+        .fixedSize()
         .accessibilityElement(children: .combine)
     }
 

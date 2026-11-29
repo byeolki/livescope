@@ -68,8 +68,8 @@ public enum ScreenState: String, CaseIterable, Sendable {
         }
     }
 
-    /// States allowed to lack a snapshot reference, staged per plan (07 section 1): after w2-app only the S0, S5
-    /// and S6 states; w3-app empties it.
+    /// States allowed to lack a snapshot reference, staged per plan (07 section 1); empty since w3-app T3, so SC10
+    /// holds: every state of 01 section 7 has light and dark references.
     public static let pendingStates: Set<ScreenState> = Set(allCases).subtracting(snapshottedStates)
 
     /// States built and snapshotted so far: the six w1 S1 states, then S1 `frozen` and S2 (w2-app T4), S3 and
@@ -80,5 +80,7 @@ public enum ScreenState: String, CaseIterable, Sendable {
         .browserDefault, .browserNoResults, .browserCatalogMissing,
         .featureDetailDefault, .featureDetailUnlabelled, .featureDetailDense,
         .liveNoFeatures, .liveThermalReduced, .liveThermalPaused,
+        .causalFrozen, .causalLive, .causalInactive, .causalComputing, .causalTailError,
+        .introDefault, .settingsDefault,
     ]
 }

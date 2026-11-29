@@ -12,8 +12,15 @@ public struct RootView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            LiveScreen(content: model.content, frame: model.frame, actions: actions, insets: proxy.safeAreaInsets)
-                .ignoresSafeArea()
+            if model.content.phase == .intro {
+                IntroView(
+                    still: model.introStill, onStart: { model.startCamera() }, onTrySamples: { actions.trySamplePhotos() },
+                    insets: proxy.safeAreaInsets)
+                    .ignoresSafeArea()
+            } else {
+                LiveScreen(content: model.content, frame: model.frame, actions: actions, insets: proxy.safeAreaInsets)
+                    .ignoresSafeArea()
+            }
         }
         .sheet(item: Binding(get: { model.sheet }, set: { model.sheet = $0 })) { sheet in
             sheetContent(sheet)
@@ -37,9 +44,20 @@ public struct RootView: View {
         case .detail(let feature):
             if let catalog = model.catalog, let images = model.catalogImages {
                 FeatureDetailView(
-                    detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
-                    onFindInCamera: { model.findInCamera(feature) }, onClose: { model.sheet = nil })
+                    detail: FeatureDetail(
+                        feature: feature, catalog: catalog, images: images, firing: model.firing(of: feature) ?? [], gridSide: model.gridSide),
+                    onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) }, onClose: { model.sheet = nil })
             }
+        case .settings:
+            SettingsView(
+                settings: model.settings, about: model.aboutInfo, isDebugBuild: model.isDebugBuild,
+                onChange: { model.updateSettings($0) }, onShowIntro: { model.showIntroAgain() },
+                onShowPhotoCredits: { model.sheet = .photoCredits }, onClose: { model.sheet = nil })
+        case .photoCredits:
+            PhotoCreditsView(attributions: model.attributions, onClose: { model.sheet = nil })
+        case .causalPicker:
+            CausalFeaturePicker(candidates: model.causalCandidates, onSelect: { model.openCausal($0) }, onClose: { model.sheet = nil })
+                .presentationDetents([.medium])
         }
     }
 
@@ -72,10 +90,46 @@ private struct BrowserSheet: View {
                 .navigationDestination(for: Int.self) { feature in
                     if let catalog = model.catalog, let images = model.catalogImages {
                         FeatureDetailView(
-                            detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
-                            onFindInCamera: { model.findInCamera(feature) }, onClose: { model.sheet = nil })
+                            detail: FeatureDetail(
+                                feature: feature, catalog: catalog, images: images, firing: model.firing(of: feature) ?? [],
+                                gridSide: model.gridSide),
+                            onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) },
+                            onClose: { model.sheet = nil })
                     }
                 }
         }
+    }
+}
+
+/// S5 "Change": the current frame's top features.
+private struct CausalFeaturePicker: View {
+    let candidates: [(feature: Int, name: String)]
+    var onSelect: (Int) -> Void
+    var onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s) {
+            HStack {
+                Text("Ablate another feature").font(Tokens.TypeScale.title).foreground(Palette.primaryText)
+                Spacer()
+                CloseButton(action: onClose)
+            }
+            ForEach(candidates, id: \.feature) { candidate in
+                Button { onSelect(candidate.feature) } label: {
+                    HStack {
+                        Text(candidate.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                        Spacer()
+                        Image(systemName: "chevron.right").foreground(Palette.secondaryText)
+                    }
+                    .frame(minHeight: Tokens.Control.minimumTapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Tokens.Space.m)
+        .background(Palette.surface.resolve(scheme))
     }
 }

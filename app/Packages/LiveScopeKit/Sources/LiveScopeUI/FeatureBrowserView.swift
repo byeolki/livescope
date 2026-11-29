@@ -67,23 +67,25 @@ public struct BrowserRowView: View {
     public var body: some View {
         Button(action: onOpen) {
             HStack(spacing: Tokens.Space.s) {
-                CatalogThumbnail(image: thumbnail, side: 40, fallbackTint: Tokens.mapPalette[row.level.group % Tokens.mapPalette.count])
+                CatalogThumbnail(image: thumbnail, side: 36, fallbackTint: Tokens.mapPalette[row.level.group % Tokens.mapPalette.count])
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Tokens.Space.xxs + 2) {
-                        ConfidenceDot(isLabelShown: row.isLabelShown)
-                        Text(row.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText).lineLimit(1)
-                    }
-                    Text("\(row.level.title) · \(row.frequencyText)").font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
+                    // An unchecked label is set in the secondary colour; VoiceOver says so in the hint.
+                    Text(row.name).font(Tokens.TypeScale.label).foreground(row.isLabelShown ? Palette.primaryText : Palette.secondaryText)
+                        .lineLimit(1)
+                    Text(verbatim: "\(row.level.title.uppercased()) · #\(row.feature) · \(row.frequencyText)")
+                        .font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foreground(Palette.secondaryText)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .regular)).foreground(Palette.secondaryText)
             }
-            .frame(minHeight: Tokens.Control.minimumTapTarget)
+            .frame(minHeight: Tokens.Control.minimumTapTarget + Tokens.Space.xs)
+            .overlay(alignment: .bottom) { HairlineDivider() }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(row.level.title), \(row.frequencyText)")
+        .accessibilityHint(row.isLabelShown ? "" : "Label not checked")
     }
 }
 
@@ -190,7 +192,7 @@ public struct FeatureBrowserView: View {
     }
 }
 
-/// A row of selectable capsules (level filter), styled like the level control but on a surface.
+/// Selectable options as mono small-caps tabs on a hairline; the selected one is the accent with an underline.
 struct ChipPicker<Option: Hashable>: View {
     let options: [Option]
     let selection: Option
@@ -199,31 +201,34 @@ struct ChipPicker<Option: Hashable>: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: Tokens.Space.l) {
             ForEach(options, id: \.self) { option in
                 let isSelected = option == selection
                 Button { onSelect(option) } label: {
-                    Text(option[keyPath: title])
-                        .font(Tokens.TypeScale.label)
+                    Text(option[keyPath: title].uppercased())
+                        .font(Tokens.TypeScale.groupHeader)
+                        .tracking(Tokens.TypeScale.monoTracking)
                         .lineLimit(1)
                         .fixedSize()
-                        .foreground(isSelected ? Palette.primaryText : Palette.secondaryText)
-                        .padding(.horizontal, Tokens.Space.s)
-                        .frame(minHeight: Tokens.Control.capsuleHeight - 6)
-                        .background(Capsule().fill(isSelected ? Palette.surface.resolve(scheme) : .clear))
-                        .overlay(Capsule().strokeBorder(isSelected ? Palette.hairline.resolve(scheme) : .clear))
-                        .contentShape(Capsule())
+                        .foreground(isSelected ? Palette.accent : Palette.secondaryText)
+                        .padding(.bottom, Tokens.Space.xs)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(isSelected ? Palette.accent.resolve(scheme) : .clear).frame(height: Tokens.Rail.selectedBorder)
+                        }
+                        .frame(minHeight: Tokens.Control.minimumTapTarget, alignment: .bottom)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(option[keyPath: title])
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
+            Spacer(minLength: 0)
         }
-        .padding(3)
-        .background(Capsule().fill(Palette.raised.resolve(scheme)))
+        .overlay(alignment: .bottom) { HairlineDivider() }
     }
 }
 
-/// An on/off control drawn from shapes so it rasterises in snapshots; selection is an outline plus tint.
+/// An on/off control drawn from shapes so it rasterises in snapshots: a square check box, the accent when on.
 struct ToggleChip: View {
     let title: String
     let isOn: Bool
@@ -233,20 +238,36 @@ struct ToggleChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Tokens.Space.xxs + 2) {
-                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                    .foreground(isOn ? Palette.accent : Palette.secondaryText)
+            HStack(spacing: Tokens.Space.s) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(isOn ? Palette.accent.resolve(scheme) : .clear)
+                        .strokeBorder(isOn ? Palette.accent.resolve(scheme) : Palette.secondaryText.resolve(scheme), lineWidth: 1)
+                    if isOn {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foreground(Palette.onAccent)
+                    }
+                }
+                .frame(width: 16, height: 16)
                 Text(title).font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, Tokens.Space.s)
-            .frame(minHeight: Tokens.Control.capsuleHeight)
-            .background(Capsule().fill(isOn ? Palette.accent.resolve(scheme).opacity(0.12) : Palette.raised.resolve(scheme)))
-            .overlay(Capsule().strokeBorder(isOn ? Palette.accent.resolve(scheme) : .clear))
-            .contentShape(Capsule())
+            .frame(minHeight: Tokens.Control.minimumTapTarget)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.6)
+        .accessibilityValue(isOn ? "On" : "Off")
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A 0.5 pt divider in the hairline colour.
+struct HairlineDivider: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Rectangle().fill(Palette.hairline.resolve(scheme)).frame(height: 0.5)
     }
 }
 
@@ -258,10 +279,10 @@ struct CloseButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .regular))
                 .foreground(Palette.secondaryText)
                 .frame(width: 30, height: 30)
-                .background(Circle().fill(Palette.raised.resolve(scheme)))
+                .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.raised.resolve(scheme)))
                 .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.minimumTapTarget)
                 .contentShape(Rectangle())
         }

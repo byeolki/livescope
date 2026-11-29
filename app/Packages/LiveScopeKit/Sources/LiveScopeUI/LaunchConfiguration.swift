@@ -15,11 +15,14 @@ public struct LaunchConfiguration: Sendable {
     public var showsDebugCounters = false
     /// From `-livescopeState <state>`: open this state directly with fixture data (05 section 4).
     public var launchState: ScreenState?
+    /// From `-livescopeScenario <steps>` (debug captures): drive real models on a sample photo to a screen.
+    public var scenario: CaptureScenario?
 
     public init(
         modelURLs: ModelURLs, samplePhotoURLs: [URL], fixtureAnalysisURL: URL?, fixtureCatalogDirectory: URL?, showsHUD: Bool,
-        launchState: ScreenState?
+        launchState: ScreenState?, scenario: CaptureScenario? = nil
     ) {
+        self.scenario = scenario
         self.modelURLs = modelURLs
         self.samplePhotoURLs = samplePhotoURLs
         self.fixtureAnalysisURL = fixtureAnalysisURL
@@ -47,6 +50,6 @@ public struct LaunchConfiguration: Sendable {
             modelURLs: ModelURLs(bundleResources: resources), samplePhotoURLs: photos.isEmpty ? [fixtureFrame] : photos,
             fixtureAnalysisURL: resources.appending(path: "frame-analysis.json"),
             fixtureCatalogDirectory: resources.appending(path: "StubCatalog"), showsHUD: showsHUD,
-            launchState: launchState(from: arguments))
+            launchState: launchState(from: arguments), scenario: CaptureScenario(arguments: arguments))
     }
 }

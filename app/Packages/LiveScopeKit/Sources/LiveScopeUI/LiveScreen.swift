@@ -3,13 +3,13 @@ import LiveScopeEngine
 import LiveScopeRender
 import SwiftUI
 
-/// S1 Live view in direction A: the camera area on top, a panel for the state's message and actions below.
+/// S1 Live view in direction A "Instrument": the full-bleed image with chrome on dark glass, and the instrument panel
+/// below it. The capture screen is always dark; only sheets follow the system appearance.
 public struct LiveScreen: View {
     let content: LiveScreenContent
     let frame: FrameSurface
     let actions: LiveScreenActions
     var insets = EdgeInsets()
-    @Environment(\.colorScheme) private var scheme
 
     public init(content: LiveScreenContent, frame: FrameSurface, actions: LiveScreenActions = LiveScreenActions(), insets: EdgeInsets = EdgeInsets()) {
         self.content = content
@@ -19,22 +19,29 @@ public struct LiveScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            cameraArea
-            panel
+        GeometryReader { proxy in
+            // The image is exactly the analysed square, right under the status bar; the panel starts directly under
+            // it and takes the rest, so no empty band separates them.
+            let side = min(proxy.size.width, max(proxy.size.height - insets.top, 0))
+            VStack(spacing: 0) {
+                Palette.cameraBackground.frame(height: insets.top)
+                cameraArea.frame(height: side)
+                panel.frame(maxHeight: .infinity, alignment: .top)
+            }
         }
-        .background(Palette.page.resolve(scheme))
+        .background(Palette.page.dark)
         .overlayPreferenceValue(AnalysedSquareKey.self) { square in
-            if let inspection = content.inspection, let square {
+            if content.causal == nil, let inspection = content.inspection, let square {
                 GeometryReader { proxy in
                     let top = proxy[square].maxY + Tokens.Space.xs
-                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature)
+                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature, onAblate: actions.ablate)
                         .padding(.bottom, insets.bottom)
                         .frame(height: max(proxy.size.height - top, 0))
                         .offset(y: top)
                 }
             }
         }
+        .environment(\.colorScheme, .dark)
     }
 
     private var grid: PatchGrid { PatchGrid(inputSize: content.gridSide * PatchGrid.patchSize) }
@@ -55,42 +62,54 @@ public struct LiveScreen: View {
                     .offset(x: square.minX, y: square.minY)
                     .anchorPreference(key: AnalysedSquareKey.self, value: .bounds) { $0 }
                     .allowsHitTesting(false)
-                if let inspection = content.inspection {
+                if isInspectable || content.causal != nil {
+                    AnalysedSquareMarks(square: square, caption: "\(grid.side) × \(grid.side)") {
+                        // Debug only: one tiny line in the square's corner, opposite the grid tag.
+                        if let statistics = content.statistics {
+                            HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
+                        }
+                    }
+                }
+                if content.inspection == nil, let callout = content.callout {
+                    SpotlightCalloutView(
+                        callout: callout, cell: grid.cellRect(ofPatch: callout.patch, in: square, isMirrored: content.isMirrored), square: square)
+                }
+                if content.causal == nil, let inspection = content.inspection {
                     PatchOutline(rect: grid.cellRect(ofPatch: inspection.patch, in: square, isMirrored: content.isMirrored))
                 }
             }
-            .accessibilityElement()
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("Camera image")
             .accessibilityHint(isInspectable ? "Double-tap to inspect the centre patch" : "")
             .accessibilityAction { if isInspectable { actions.inspect(grid.patchCount / 2 + grid.side / 2) } }
             if let symbol = cameraSymbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(Palette.overCameraSecondaryText)
+                    .font(.system(size: 44, weight: .thin))
+                    .foregroundStyle(Palette.glassSecondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                topBar
-                if let statistics = content.statistics {
-                    HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
-                        .padding(.horizontal, Tokens.Space.xs)
-                        .padding(.vertical, 2)
-                        .background(hudBackground.fill(Palette.overCamera))
+                if let causal = content.causal {
+                    CausalTopBar(content: causal, onBack: actions.closeCausal, onChange: actions.changeCausalFeature, onToggleMode: actions.toggleCausalMode)
+                } else {
+                    topBar
                 }
-                // Shown whether or not the HUD is on (01 section 7, `thermalReduced`).
-                if let notice = content.thermalNotice, isInspectable {
-                    Label(notice.text, systemImage: notice == .paused ? "pause.circle" : "thermometer.medium")
-                        .font(Tokens.TypeScale.label)
-                        .foregroundStyle(Palette.overCameraText)
-                        .padding(.horizontal, Tokens.Space.s)
-                        .padding(.vertical, Tokens.Space.xxs + 2)
-                        .background(Capsule().fill(Palette.overCamera))
-                        .accessibilityAddTraits(.updatesFrequently)
+                HStack(alignment: .top) {
+                    // Shown whether or not the HUD is on (01 section 7, `thermalReduced`).
+                    if let notice = content.thermalNotice, isInspectable {
+                        Label(notice.text, systemImage: notice == .paused ? "pause.circle" : "thermometer.medium")
+                            .font(Tokens.TypeScale.label)
+                            .foregroundStyle(Palette.glassText)
+                            .padding(.horizontal, Tokens.Space.s)
+                            .padding(.vertical, Tokens.Space.xxs + 2)
+                            .glassPanel()
+                            .accessibilityAddTraits(.updatesFrequently)
+                    }
                 }
             }
             .padding(.horizontal, Tokens.Space.m)
-            .padding(.top, insets.top + Tokens.Space.xs)
+            .padding(.top, Tokens.Space.xs)
         }
         .clipped()
         .accessibilityElement(children: .contain)
@@ -104,19 +123,12 @@ public struct LiveScreen: View {
         actions.inspect(patch)
     }
 
-    /// A capsule for the one-line HUD; a rounded rectangle once the debug counters add a second line.
-    private var hudBackground: AnyShape {
-        content.counters == nil
-            ? AnyShape(Capsule())
-            : AnyShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
-    }
-
     private func topBarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.overCameraText)
-                .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Palette.glassText)
+                .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.minimumTapTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -129,12 +141,12 @@ public struct LiveScreen: View {
         case .cameraDenied: "video.slash"
         case .cameraUnavailable: "video.slash"
         case .modelError: "exclamationmark.triangle"
-        case .awaitingStart, .loadingModel, .live, .sampleMode: nil
+        case .intro, .awaitingStart, .loadingModel, .live, .sampleMode: nil
         }
     }
 
     private var topBar: some View {
-        HStack {
+        HStack(alignment: .top) {
             if isInspectable {
                 LevelControl(level: content.level, onSelect: actions.setLevel)
             }
@@ -146,11 +158,11 @@ public struct LiveScreen: View {
                     if content.phase == .live {
                         topBarButton("photo.on.rectangle", label: "Sample photos", action: actions.trySamplePhotos)
                     }
+                    topBarButton("gearshape", label: "Settings", action: actions.openAppSettings)
                 }
-                .background(Capsule().fill(Palette.overCamera))
+                .glassPanel()
             }
         }
-        .frame(height: Tokens.Control.capsuleHeight)
     }
 
     // MARK: Panel
@@ -162,14 +174,25 @@ public struct LiveScreen: View {
         .padding(.horizontal, Tokens.Space.m)
         .padding(.top, Tokens.Space.m)
         .padding(.bottom, insets.bottom + Tokens.Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface.resolve(scheme))
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline.resolve(scheme)).frame(height: 0.5) }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.surface.dark)
+        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline.dark).frame(height: Tokens.Instrument.hairline) }
     }
 
     @ViewBuilder
     private var panelBody: some View {
+        if let causal = content.causal {
+            CausalPanel(content: causal)
+        } else {
+            phasePanelBody
+        }
+    }
+
+    @ViewBuilder
+    private var phasePanelBody: some View {
         switch content.phase {
+        case .intro:
+            EmptyView()
         case .awaitingStart:
             message(title: "See what a vision model sees", detail: "LiveScope runs a vision model on this phone and shows the features it uses, patch by patch.")
             buttons(quiet: ("Try sample photos", actions.trySamplePhotos), primary: ("Start microscope", actions.startCamera))
@@ -180,7 +203,7 @@ public struct LiveScreen: View {
                 Text(NoFeaturesNotice.text)
                     .font(Tokens.TypeScale.label)
                     .foreground(Palette.secondaryText)
-                    .frame(maxWidth: .infinity, minHeight: Tokens.Rail.chipHeight, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Rail.chipHeight * CGFloat(Tokens.Rail.chipCount), alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 rail
@@ -196,8 +219,11 @@ public struct LiveScreen: View {
             buttons(quiet: nil, primary: ("Try again", actions.retry))
         case .sampleMode:
             rail
-            sampleStrip
-            buttons(quiet: nil, primary: ("Use camera", actions.useCamera))
+            HStack(alignment: .center, spacing: Tokens.Space.s) {
+                sampleStrip
+                Spacer(minLength: 0)
+                ShutterButton(label: "Use camera", action: actions.useCamera)
+            }
         }
     }
 
@@ -223,27 +249,18 @@ public struct LiveScreen: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Quiet action leading, the one filled primary trailing (house-style visual 4).
+    /// Quiet action leading, the one filled primary trailing in the accent (house-style visual 4).
     private func buttons(quiet: (String, () -> Void)?, primary: (String, () -> Void)) -> some View {
         HStack(spacing: Tokens.Space.s) {
             if let quiet {
                 Button(quiet.0, action: quiet.1)
                     .font(Tokens.TypeScale.headline)
-                    .foreground(Palette.accent)
+                    .foreground(Palette.primaryText)
                     .frame(minHeight: Tokens.Control.minimumTapTarget)
                     .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
-            Button(action: primary.1) {
-                Text(primary.0)
-                    .font(Tokens.TypeScale.headline)
-                    .foreground(Palette.onAccent)
-                    .padding(.horizontal, Tokens.Space.l)
-                    .frame(minHeight: Tokens.Control.minimumTapTarget)
-                    .background(Capsule().fill(Palette.accent.resolve(scheme)))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
+            PrimaryButton(title: primary.0, action: primary.1)
         }
     }
 
@@ -251,22 +268,26 @@ public struct LiveScreen: View {
         RailView(slots: content.rail, spotlightFeature: content.spotlightFeature, onSelect: actions.toggleSpotlight, onOpenDetail: actions.openFeature)
     }
 
+    /// The sample photos as a film strip: hairline frames, the selected frame in the accent with its index.
     private var sampleStrip: some View {
         HStack(spacing: Tokens.Space.xs) {
             ForEach(Array(content.samplePhotos.enumerated()), id: \.offset) { index, photo in
+                let isSelected = index == content.selectedSample
                 Button { actions.selectSample(index) } label: {
-                    Image(decorative: photo, scale: 1)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
-                                .strokeBorder(index == content.selectedSample ? Palette.accent.resolve(scheme) : .clear, lineWidth: 2))
+                    VStack(spacing: Tokens.Space.xxs) {
+                        Image(decorative: photo, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: Tokens.Control.filmFrame, height: Tokens.Control.filmFrame)
+                            .clipShape(Rectangle())
+                            .padding(2)
+                            .overlay(Rectangle().strokeBorder(isSelected ? Palette.accent.dark : Palette.thumbnailEdge, lineWidth: isSelected ? 1.5 : 1))
+                        SlotIndex(slot: index, isSelected: isSelected)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Sample photo \(index + 1)")
-                .accessibilityAddTraits(index == content.selectedSample ? .isSelected : [])
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }

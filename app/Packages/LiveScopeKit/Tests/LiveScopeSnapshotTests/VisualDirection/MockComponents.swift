@@ -12,24 +12,24 @@ struct MockTopBar: View {
                 ForEach(MatryoshkaLevel.allCases, id: \.self) { item in
                     Text(item.title)
                         .font(Tokens.TypeScale.label)
-                        .foregroundStyle(item == level ? Color.black : Palette.overCameraText)
+                        .foregroundStyle(item == level ? Color.black : Palette.glassText)
                         .padding(.horizontal, Tokens.Space.s)
                         .frame(height: Tokens.Control.capsuleHeight - 6)
                         .background(Capsule().fill(item == level ? Color.white : .clear))
                 }
             }
             .padding(3)
-            .background(Capsule().fill(Palette.overCamera))
+            .background(Capsule().fill(Palette.glass))
             Spacer()
             HStack(spacing: Tokens.Space.l) {
                 Image(systemName: "square.grid.2x2")
                 Image(systemName: "ellipsis")
             }
             .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Palette.overCameraText)
+            .foregroundStyle(Palette.glassText)
             .padding(.horizontal, Tokens.Space.m)
             .frame(height: Tokens.Control.capsuleHeight)
-            .background(Capsule().fill(Palette.overCamera))
+            .background(Capsule().fill(Palette.glass))
         }
     }
 }
@@ -38,10 +38,10 @@ struct MockHUD: View {
     var body: some View {
         Text("31 fps · model 4.7 / 9.1 ms · nominal")
             .font(Tokens.TypeScale.numeric)
-            .foregroundStyle(Palette.overCameraSecondaryText)
+            .foregroundStyle(Palette.glassSecondaryText)
             .padding(.horizontal, Tokens.Space.xs)
             .padding(.vertical, 2)
-            .background(Capsule().fill(Palette.overCamera))
+            .background(Capsule().fill(Palette.glass))
     }
 }
 

@@ -13,6 +13,8 @@ public struct ModelSet: @unchecked Sendable {
 
     public var catalog: FeatureCatalog { catalogBundle.catalog }
 
+    public var residualWidth: Int { ModelContract.residualWidth }
+
     /// Loading steps shown by S1 `loadingModel` ("1 of 2: vision model").
     public enum Step: Int, Sendable, CaseIterable {
         case visionModel = 1

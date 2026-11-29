@@ -18,6 +18,11 @@ public final class LiveViewModel {
     public private(set) var frame: FrameSurface = .none
     /// The sheet over S1: the browser (S3, which pushes S4) or S4 on its own.
     public var sheet: LiveSheet?
+    /// S6 settings, persisted.
+    public private(set) var settings: AppSettings
+    /// S0's still: the sample photo or fixture frame with its Map overlay, rendered once.
+    public private(set) var introStill: CGImage?
+    private static let settingsKey = "livescope.settings"
 
     private static let logger = Logger(subsystem: "me.byeolki.livescope", category: "live")
     private static let hudInterval: Double = 0.5
@@ -43,6 +48,13 @@ public final class LiveViewModel {
     /// The newest analysed frame and its camera buffer; while frozen, the frame under inspection (its `z` stays alive).
     private var latestAnalysis: FrameAnalysis?
     private var latestFrame: CapturedFrame?
+    private var causalEngine: CausalEngine?
+    private var causalDisplay = ReadoutDisplay()
+    private var controlHold = ControlHold()
+    /// Where S5 returns to: the frozen inspection it was opened from, or nil for live S1.
+    private var causalReturn: Inspection?
+    /// A debug capture scenario still to apply after the first analysed frame.
+    private var pendingScenario: CaptureScenario?
     private var level: MatryoshkaLevel { content.level }
     private var wantsCamera = false
 
@@ -50,6 +62,8 @@ public final class LiveViewModel {
         self.configuration = configuration
         samples = SamplePhotoSource(photoURLs: configuration.samplePhotoURLs)
         content = LiveScreenContent(phase: .awaitingStart)
+        settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
+            ?? AppSettings(isDebugBuild: configuration.showsHUD)
         do {
             renderer = try LiveFrameRenderer(colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
         } catch {
@@ -69,9 +83,99 @@ public final class LiveViewModel {
             return
         }
         loadModels()
+        if let scenario = configuration.scenario {
+            pendingScenario = scenario
+            content.level = scenario.level
+            enterSampleMode()
+            selectSample(scenario.sampleIndex)
+            return
+        }
         observeThermalState()
-        if CameraSource.authorizationStatus == .authorized { startCamera() }
+        switch LaunchFlow.initialScreen(hasSeenIntro: settings.hasSeenIntro, access: Self.cameraAccess) {
+        case .intro: showIntro()
+        case .live: startCamera()
+        case .awaitingStart: content.phase = .awaitingStart
+        case .cameraDenied: content.phase = .cameraDenied
+        }
     }
+
+    private static var cameraAccess: CameraAccess {
+        switch CameraSource.authorizationStatus {
+        case .authorized: .authorized
+        case .notDetermined: .notDetermined
+        default: .denied
+        }
+    }
+
+    private func showIntro() {
+        content.phase = .intro
+        if introStill == nil { introStill = renderIntroStill() }
+    }
+
+    /// The fixture frame with its Map overlay; replaced by an owner photo once the sample set is final.
+    private func renderIntroStill() -> CGImage? {
+        guard let fixture = FixtureContent.load(
+            analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.fixtureAnalysisURL?.deletingLastPathComponent().appending(path: "frame.jpg"),
+            catalogDirectory: configuration.fixtureCatalogDirectory),
+              let renderer = try? OffscreenFrameRenderer(
+                pixelSize: CGSize(width: 720, height: 720), colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
+        else { return nil }
+        return try? renderer.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: fixture.map))
+    }
+
+    /// S6 changes apply at once and persist.
+    public func updateSettings(_ next: AppSettings) {
+        let previous = settings
+        settings = next
+        if let data = try? JSONEncoder().encode(next) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
+        if !next.showsHUD { content.statistics = nil }
+        if !next.showsStabilityCounters { content.counters = nil }
+        if next.showsUnlabelled != previous.showsUnlabelled || next.isStabilisationOff != previous.isStabilisationOff, let models {
+            presenter = makePresenter(models)
+            if let inspection = content.inspection { inspect(inspection.patch) }
+        }
+        if next.overlayStrength != previous.overlayStrength { redrawOverlay(crossFade: false) }
+    }
+
+    /// "Show intro again" (S6).
+    public func showIntroAgain() {
+        sheet = nil
+        var next = settings
+        next.hasSeenIntro = false
+        updateSettings(next)
+        wantsCamera = false
+        Task { await camera.stop() }
+        showIntro()
+    }
+
+    private func makePresenter(_ models: ModelSet) -> RailPresenter {
+        var presenter = RailPresenter(
+            bundle: models.catalogBundle, layout: models.contract.layout, showUnlabelled: settings.showsUnlabelled,
+            parameters: settings.isStabilisationOff ? .off : .tuned)
+        presenter.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
+        return presenter
+    }
+
+    private func markIntroSeen() {
+        guard !settings.hasSeenIntro else { return }
+        var next = settings
+        next.hasSeenIntro = true
+        updateSettings(next)
+    }
+
+    /// Build facts for About.
+    public var aboutInfo: AboutInfo? {
+        guard let models else { return nil }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+        return AboutInfo(
+            contract: expectedContractVersion, saeID: models.contract.saeID, layer: models.contract.layer, appVersion: version,
+            photoCreditCount: models.catalogBundle.attributions.count)
+    }
+
+    public var attributions: [CatalogBundle.Attribution] { models?.catalogBundle.attributions ?? [] }
+
+    /// Debug-only settings (stabilisation Off) show in debug builds.
+    public var isDebugBuild: Bool { configuration.showsDebugCounters }
 
     /// Scene went to the background: stop the session; it restarts on `resume()`.
     public func suspend() {
@@ -98,18 +202,32 @@ public final class LiveViewModel {
         actions.resume = { [weak self] in self?.resumeLive() }
         actions.setLevel = { [weak self] level in self?.setLevel(level) }
         actions.openBrowser = { [weak self] in self?.sheet = .browser }
+        actions.openAppSettings = { [weak self] in self?.sheet = .settings }
         actions.openFeature = { [weak self] feature in self?.sheet = .detail(feature) }
+        actions.ablate = { [weak self] feature in self?.openCausal(feature) }
+        actions.closeCausal = { [weak self] in self?.closeCausal() }
+        actions.changeCausalFeature = { [weak self] in self?.sheet = .causalPicker }
+        actions.toggleCausalMode = { [weak self] in self?.toggleCausalMode() }
         return actions
     }
 
+    /// "Start microscope" (S0, S1): the camera prompt appears only here (01 F1, house-style 11).
     public func startCamera() {
+        markIntroSeen()
         wantsCamera = true
+        if content.phase == .intro { content.phase = models == nil ? .loadingModel(step: .visionModel, isFirstLaunch: true) : .live }
         Task {
-            if CameraSource.authorizationStatus == .notDetermined {
+            switch LaunchFlow.start(access: Self.cameraAccess) {
+            case .showDenied:
+                content.phase = .cameraDenied
+                return
+            case .requestAccess:
                 guard await CameraSource.requestAccess() else {
                     content.phase = .cameraDenied
                     return
                 }
+            case .startCamera:
+                break
             }
             observeCameraStatus()
             startFrameLoop(source: camera)
@@ -118,6 +236,7 @@ public final class LiveViewModel {
     }
 
     private func enterSampleMode() {
+        markIntroSeen()
         wantsCamera = false
         Task { await camera.stop() }
         content.phase = .sampleMode
@@ -132,10 +251,14 @@ public final class LiveViewModel {
             Task { await engine?.setFrozen(true) }
             Self.freezeFeedback()
         }
-        let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: false)
+        let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: settings.showsUnlabelled)
         content.inspection = Inspection(
             patch: patch, gridSide: content.gridSide, level: level,
-            rows: rows.map { Inspection.Row(row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
+            rows: rows.map {
+                Inspection.Row(
+                    row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow),
+                    firing: firing(of: $0.feature) ?? [])
+            },
             isSample: content.phase == .sampleMode)
     }
 
@@ -144,11 +267,141 @@ public final class LiveViewModel {
         Task { await engine?.setFrozen(false) }
     }
 
-    /// A light impact on freeze is the only haptic in the app (01 section 8).
+    /// A light impact on freeze; the level scale's detent is the app's only other haptic (01 section 8).
     private static func freezeFeedback() {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
+    }
+
+    // MARK: Causal view (S5)
+
+    /// The tail with the catalog's decoder directions; nil (S5 shows `tailError`) when `decoder.f16` cannot be read.
+    private static func makeCausalEngine(_ models: ModelSet, catalogDirectory: URL) -> CausalEngine? {
+        do {
+            let decoder = try CatalogBundle.loadDecoder(
+                from: catalogDirectory, featureCount: models.contract.layout.featureCount, width: models.residualWidth)
+            return CausalEngine(tail: models.tail, decoder: decoder, classes: models.catalogBundle.classes)
+        } catch {
+            logger.error("causal engine unavailable: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// The frame's top features for S5 "Change": the rail first, then the strongest by `featureMax`.
+    public var causalCandidates: [(feature: Int, name: String)] {
+        guard let catalog, let analysis = latestAnalysis else { return [] }
+        let rail = content.rail.compactMap { $0?.feature }
+        let strongest = analysis.featureMax.indices
+            .filter { catalog.isEligible($0, showUnlabelled: catalog.interim) && analysis.featureMax[$0] > 0 }
+            .sorted { analysis.featureMax[$0] > analysis.featureMax[$1] }
+        var seen = Set<Int>()
+        return (rail + strongest).filter { seen.insert($0).inserted }.prefix(8).map { ($0, catalog.features[$0].displayName(isInterim: catalog.interim)) }
+    }
+
+    /// "Ablate" (01 F6): from S2 on the frozen frame (computed once), from S4 live.
+    public func openCausal(_ feature: Int) {
+        sheet = nil
+        let isFrozen = content.inspection != nil || content.causal?.mode == .frozen
+        if content.causal == nil { causalReturn = content.inspection }
+        content.inspection = nil
+        content.spotlightFeature = feature
+        content.causal = CausalContent(
+            feature: feature, featureName: catalog?.features[feature].displayName(isInterim: catalog?.interim ?? false) ?? "Feature #\(feature)",
+            mode: isFrozen ? .frozen : .live, control: .randomDirection, readout: .computing,
+            firing: firing(of: feature) ?? [], gridSide: content.gridSide)
+        causalDisplay = ReadoutDisplay()
+        redrawOverlay()
+        if isFrozen { Task { await frozenReadout() } } else { Task { await engine?.setFrozen(false) } }
+    }
+
+    private func closeCausal() {
+        content.causal = nil
+        content.spotlightFeature = nil
+        if let inspection = causalReturn {
+            content.inspection = inspection
+            Task { await engine?.setFrozen(true) }
+        } else {
+            Task { await engine?.setFrozen(false) }
+        }
+        causalReturn = nil
+        redrawOverlay()
+    }
+
+    private func toggleCausalMode() {
+        guard var causal = content.causal else { return }
+        if causal.mode == .frozen {
+            causal.mode = .live
+            causalReturn = nil
+            content.causal = causal
+            causalDisplay = ReadoutDisplay()
+            Task { await engine?.setFrozen(false) }
+        } else {
+            causal.mode = .frozen
+            content.causal = causal
+            Task {
+                await engine?.setFrozen(true)
+                await frozenReadout()
+            }
+        }
+    }
+
+    /// Frozen: one readout on the frame on screen; the numbers stay fixed (05 section 8).
+    private func frozenReadout() async {
+        guard let analysis = latestAnalysis, let causal = content.causal else { return }
+        let choice = pickControl(for: causal.feature, in: analysis)
+        guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
+        do {
+            guard let readout = try await causalEngine?.readout(request) else {
+                setCausalReadout(.tailError(reason: "The feature directions (decoder.f16) could not be loaded."), control: choice)
+                return
+            }
+            let display = ReadoutDisplay.frozen(readout)
+            setCausalReadout(.ready(classes: display.classes.map { causalEngine?.classes[$0] ?? "" }, rows: display.rows), control: choice)
+        } catch {
+            setCausalReadout(.tailError(reason: String(describing: error)), control: choice)
+        }
+    }
+
+    /// Live: every output while S5 is visible, skipping when the tail is busy; rows pinned and smoothed.
+    private func liveReadout(_ analysis: FrameAnalysis, at time: Double) async {
+        guard let causal = content.causal, let causalEngine else { return }
+        let choice = controlHold.choice(for: causal.feature, at: time) { pickControl(for: causal.feature, in: analysis) }
+        guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
+        do {
+            guard let readout = try await causalEngine.readoutIfIdle(request) else { return }
+            causalDisplay.update(readout, at: time)
+            setCausalReadout(.ready(classes: causalDisplay.classes.map { causalEngine.classes[$0] }, rows: causalDisplay.rows), control: choice)
+        } catch {
+            setCausalReadout(.tailError(reason: String(describing: error)), control: choice)
+        }
+    }
+
+    private func pickControl(for feature: Int, in analysis: FrameAnalysis) -> ControlChoice {
+        let catalog = self.catalog
+        return ControlPicker.pick(
+            for: feature, featureSum: analysis.featureSum, featureCount: analysis.featureCount,
+            isDense: { catalog?.features[$0].dense ?? false })
+    }
+
+    /// Nil, with S5 `inactive`, when the feature does not fire in this frame.
+    private func causalRequest(_ feature: Int, control: ControlChoice, in analysis: FrameAnalysis) -> CausalEngine.Request? {
+        guard analysis.featureMax[feature] > 0 else {
+            setCausalReadout(.inactive(crops: catalogImages?.thumbnails(feature: feature, limit: CausalContent.inactiveCropLimit) ?? []), control: control)
+            return nil
+        }
+        let (residual, tokens, width) = analysis.residualValues()
+        let controlColumn: FeatureColumn? = if case .matched(let g) = control { analysis.column(g) } else { nil }
+        return CausalEngine.Request(
+            residual: residual, tokens: tokens, width: width, column: analysis.column(feature), control: control, controlColumn: controlColumn)
+    }
+
+    private func setCausalReadout(_ readout: CausalContent.Readout, control: ControlChoice) {
+        guard var causal = content.causal else { return }
+        causal.readout = readout
+        causal.control = control
+        causal.firing = firing(of: causal.feature) ?? causal.firing
+        if content.causal != causal { content.causal = causal }
     }
 
     // MARK: Browser and detail
@@ -193,13 +446,40 @@ public final class LiveViewModel {
     }
 
     /// Redraws the frame on screen with the current rail and mode, cross-fading the overlay.
-    private func redrawOverlay() {
+    private func redrawOverlay(crossFade: Bool = true) {
         guard let analysis = latestAnalysis, let frame = latestFrame, let presenter, let models else { return }
         let overlay = presenter.overlay(side: models.contract.grid.side, spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
-        renderer?.render(
-            FrameContent(pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map),
-            crossFadeDuration: LevelMotion.overlayDuration(reduceMotion: Self.isReduceMotionEnabled))
+        updateCallout(overlay.spotlight)
+        let next = FrameContent(
+            pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map,
+            overlayStrength: Float(settings.overlayStrength))
+        if crossFade {
+            renderer?.render(next, crossFadeDuration: LevelMotion.overlayDuration(reduceMotion: Self.isReduceMotionEnabled))
+        } else {
+            renderer?.render(next)
+        }
     }
+
+    /// Pins the Spotlight callout to the feature's strongest patch; the value is rounded to what it shows, so a
+    /// live feed only redraws the screen when the callout visibly changes.
+    private func updateCallout(_ spotlight: SpotlightOverlay?) {
+        let label = spotlight.flatMap { catalog?.features[$0.feature].displayName(isInterim: catalog?.interim ?? false) } ?? ""
+        let next = SpotlightCallout(spotlight: spotlight, label: label).map {
+            SpotlightCallout(patch: $0.patch, label: $0.label, value: ($0.value * 100).rounded() / 100)
+        }
+        if content.callout != next { content.callout = next }
+    }
+
+    /// Where `feature` fires on the latest frame, per patch 0...1 of its catalog scale (the mini-maps of S2-S5).
+    public func firing(of feature: Int) -> [Float]? {
+        guard let analysis = latestAnalysis, let catalog, catalog.features.indices.contains(feature) else { return nil }
+        let scale = Float(catalog.features[feature].scale)
+        guard scale > 0 else { return nil }
+        return analysis.frame.firing(of: feature, scale: scale)
+    }
+
+    /// The patch grid side of the loaded model.
+    public var gridSide: Int { content.gridSide }
 
     private static var isReduceMotionEnabled: Bool {
         #if os(iOS)
@@ -229,9 +509,13 @@ public final class LiveViewModel {
                 UserDefaults.standard.set(true, forKey: Self.firstLaunchKey)
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
-                presenter = RailPresenter(bundle: loaded.catalogBundle, layout: loaded.contract.layout)
+                presenter = makePresenter(loaded)
+                causalEngine = Self.makeCausalEngine(loaded, catalogDirectory: urls.catalogDirectory)
                 content.gridSide = loaded.contract.grid.side
                 content.isInterimCatalog = loaded.catalog.interim
+                presenter?.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
+                // A photo delivered while the models were loading was only drawn, not analysed; deliver it again.
+                if content.phase == .sampleMode { samples.select(content.selectedSample) }
                 if case .loadingModel = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
                 if case .modelError = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
             } catch {
@@ -272,13 +556,48 @@ public final class LiveViewModel {
         let overlay = presenter.update(
             frame: analysis.frame, side: models.contract.grid.side, at: output.frame.timestamp,
             spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        updateCallout(overlay.spotlight)
         renderer?.render(FrameContent(
             pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay,
-            spotlight: overlay.spotlight, map: overlay.map))
+            spotlight: overlay.spotlight, map: overlay.map, overlayStrength: Float(settings.overlayStrength)))
         if content.phase != .sampleMode, content.phase != .live { content.phase = .live }
         updateRail(&presenter)
         self.presenter = presenter
         updateHUD(output.statistics)
+        if content.causal?.mode == .live { await liveReadout(analysis, at: output.frame.timestamp) }
+        if let scenario = pendingScenario {
+            pendingScenario = nil
+            applyScenario(scenario)
+        }
+    }
+
+    /// Debug captures: open the scenario's screen on the frame just analysed.
+    private func applyScenario(_ scenario: CaptureScenario) {
+        guard let analysis = latestAnalysis, let catalog else { return }
+        let strongestRailFeature = content.rail.compactMap { $0 }.max { $0.strength < $1.strength }?.feature
+        switch scenario.then {
+        case .inspect:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+        case .browser:
+            sheet = .browser
+        case .detail:
+            let labelled = analysis.featureMax.indices
+                .filter { catalog.features[$0].labelShown && !catalog.features[$0].dense && analysis.featureMax[$0] > 0 }
+                .max { analysis.featureMax[$0] < analysis.featureMax[$1] }
+            if let feature = labelled { sheet = .detail(feature) }
+        case .ablate:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+            if let feature = strongestRailFeature { openCausal(feature) }
+        case nil:
+            break
+        }
+    }
+
+    private func busiestPatch(in analysis: FrameAnalysis, catalog: FeatureCatalog) -> Int {
+        let count = { (patch: Int) in
+            InspectorRows.make(frame: analysis.frame, patch: patch, level: self.level, catalog: catalog, showUnlabelled: false).count
+        }
+        return (0..<analysis.frame.patchCount).max { count($0) < count($1) } ?? 0
     }
 
     private func updateRail(_ presenter: inout RailPresenter) {
@@ -288,7 +607,7 @@ public final class LiveViewModel {
         let items = presenter.railItems()
         if content.rail != items { content.rail = items }
         updateNothingStandsOut(isRailEmpty: items.allSatisfy { $0 == nil }, at: now)
-        if configuration.showsDebugCounters {
+        if configuration.showsDebugCounters, settings.showsStabilityCounters {
             content.counters = StabilityCounters(
                 meanRawJaccard: presenter.stabilizer.meanRawJaccard, recentRailChanges: presenter.stabilizer.recentRailChanges)
         }
@@ -308,7 +627,7 @@ public final class LiveViewModel {
     }
 
     private func updateHUD(_ statistics: EngineStatistics) {
-        guard configuration.showsHUD else { return }
+        guard settings.showsHUD else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastHUDUpdate >= Self.hudInterval || content.statistics == nil else { return }
         lastHUDUpdate = now
@@ -356,6 +675,15 @@ public final class LiveViewModel {
 
     /// `-livescopeState`: shows a state with the recorded fixture frame and analysis, no models or camera.
     private func showFixture(_ state: ScreenState) {
+        switch state {
+        case .introDefault:
+            showIntro()
+            return
+        case .settingsDefault:
+            sheet = .settings
+        default:
+            break
+        }
         let fixture = FixtureContent.load(
             analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
             catalogDirectory: configuration.fixtureCatalogDirectory)

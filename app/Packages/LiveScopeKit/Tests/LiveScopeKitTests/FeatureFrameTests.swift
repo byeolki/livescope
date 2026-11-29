@@ -94,3 +94,19 @@ struct FeatureFrameTests {
         }
     }
 }
+
+struct FeatureFiringTests {
+    @Test func `firing is the scaled top-k value per patch and zero where the feature is not active`() throws {
+        let layout = SlotLayout.contract2
+        let width = layout.slotsPerPatch
+        var indices = (0..<layout.groupCount).map { [Int32](repeating: 0, count: 3 * layout.slotsPerGroup[$0]) }
+        // Feature 7 (group 0) in patch 0's slot 2 and patch 2's slot 0; patch 1 does not have it.
+        indices[0][2] = 7
+        indices[0][2 * layout.slotsPerGroup[0]] = 7
+        var values = [Float](repeating: 0.5, count: 3 * width)
+        values[2] = 4
+        values[2 * width] = 1
+        let frame = try FeatureFrame(groupIndices: indices, values: values, layout: layout, patchCount: 3)
+        #expect(frame.firing(of: 7, scale: 2) == [1, 0, 0.5])
+    }
+}

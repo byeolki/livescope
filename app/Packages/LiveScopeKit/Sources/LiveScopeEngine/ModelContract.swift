@@ -38,6 +38,11 @@ public enum ModelComputeUnits {
 
 /// Checks a loaded model's interface against contract 1 (04 sections 2 and 3).
 public enum ModelContract {
+    /// Residual channels: DINOv2 ViT-S/14's embedding width (04 section 2.1).
+    public static let residualWidth = 384
+    /// CLS plus 4 register tokens before the patch tokens (04 section 2.1).
+    public static let nonPatchTokens = 5
+
     public static func metadata(of model: MLModel, role: ModelRole) throws(ContractError) -> ModelMetadata {
         let raw = model.modelDescription.metadata[.creatorDefinedKey] as? [String: String] ?? [:]
         do {
@@ -52,7 +57,7 @@ public enum ModelContract {
         let description = model.modelDescription
         let patches = grid.patchCount
         let features = layout.featureCount
-        let tokens = patches + 5
+        let tokens = patches + nonPatchTokens
         switch role {
         case .encoder:
             try expectImage(description.inputDescriptionsByName["image"], side: grid.inputSize, role: role)
@@ -60,7 +65,7 @@ public enum ModelContract {
             for name in ["featureMax", "featureSum", "featureCount"] {
                 try expectArray(description.outputDescriptionsByName, name, [1, features], .float16, role)
             }
-            try expectArray(description.outputDescriptionsByName, "residual", [1, tokens, 384], .float16, role)
+            try expectArray(description.outputDescriptionsByName, "residual", [1, tokens, residualWidth], .float16, role)
         case .topk:
             try expectArray(description.inputDescriptionsByName, "z", [1, patches, features], .float16, role)
             for (group, slots) in layout.slotsPerGroup.enumerated() {
@@ -68,7 +73,7 @@ public enum ModelContract {
             }
             try expectArray(description.outputDescriptionsByName, "values", [1, patches, layout.slotsPerPatch], .float16, role)
         case .tail:
-            try expectArray(description.inputDescriptionsByName, "residual", [3, tokens, 384], .float16, role)
+            try expectArray(description.inputDescriptionsByName, "residual", [3, tokens, residualWidth], .float16, role)
             try expectArray(description.outputDescriptionsByName, "logits", [3, 1000], .float16, role)
         }
     }

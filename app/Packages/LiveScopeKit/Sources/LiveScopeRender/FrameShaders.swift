@@ -21,7 +21,20 @@ enum FrameShaders {
     };
 
     constant uint kNoSlot = 255;
-    constant float kMapEdgeDarkening = 0.6;
+    // Dot field (Map): radius in cell units from the weakest to the strongest patch, and the empty-cell grid dot.
+    // Patches under kDotThreshold of their feature's scale keep the grid dot, so faint background firing stays quiet.
+    constant float kDotMinRadius = 0.08;
+    constant float kDotMaxRadius = 0.28;
+    constant float kGridDotRadius = 0.045;
+    constant float kGridDotAlpha = 0.32;
+    constant float kDotHalo = 0.07;
+    constant float kDotHaloAlpha = 0.45;
+    constant float kDotThreshold = 0.15;
+    // Spotlight: the rest of the image dims, the active region glows, and a hairline contour traces it.
+    constant float kSpotlightDim = 0.75;
+    constant float kGlow = 1.0;
+    constant float kContourLevel = 0.3;
+    constant float kContourColor = 0.85;
 
     struct VertexOut {
         float4 position [[position]];
@@ -37,32 +50,59 @@ enum FrameShaders {
         return out;
     }
 
+    /// Coverage of a disc of `radius` pixels at `distance` pixels from its centre, anti-aliased over one pixel.
+    float disc(float distance, float radius) {
+        return clamp(radius - distance + 0.5, 0.0, 1.0);
+    }
+
+    /// Map (mode 2): one dot per patch at the cell centre, radius and opacity scaled by the strength of its rail
+    /// feature, in that slot's hue, over a dark halo; empty patches keep a faint grid dot. The photo between the
+    /// dots is untouched.
+    float3 applyDotField(float3 color, uint mapSide, float2 squareUV, float squareSide, float strength,
+                         texture2d<float> values, texture2d<uint> slots, constant float4 *palette) {
+        float side = float(mapSide);
+        float cellPixels = squareSide / side;
+        float2 cellPosition = squareUV * side;
+        uint2 cell = uint2(clamp(floor(cellPosition), 0.0, side - 1.0));
+        float distance = length(fract(cellPosition) - 0.5) * cellPixels;
+        uint slot = slots.read(cell).r;
+        float v = values.read(cell).r;
+        if (slot == kNoSlot || v < kDotThreshold) {
+            float radius = max(kGridDotRadius * cellPixels, 0.75);
+            return mix(color, float3(1.0), kGridDotAlpha * strength / 0.6 * disc(distance, radius));
+        }
+        float radius = mix(kDotMinRadius, kDotMaxRadius, v) * cellPixels;
+        float alpha = min(1.0, strength * 1.3) * mix(0.55, 1.0, v);
+        color = mix(color, color * 0.25, kDotHaloAlpha * alpha * disc(distance, radius + kDotHalo * cellPixels));
+        return mix(color, palette[slot].rgb, alpha * disc(distance, radius));
+    }
+
+    /// Spotlight (mode 1): the exact column, bilinear between patch centres. Outside the active region the image
+    /// dims; inside, the colour map glows (screen blend, so the photo stays readable); a one-pixel contour marks
+    /// where the value crosses `kContourLevel`.
+    float3 applySpotlight(float3 color, float2 squareUV, float squareSide, float strength,
+                          texture2d<float> values, texture2d<float> colorMap) {
+        constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
+        float v = values.sample(linearClamp, squareUV).r;
+        color *= mix(1.0 - kSpotlightDim * strength, 1.0, smoothstep(0.05, 0.3, v));
+        float3 heat = colorMap.sample(linearClamp, float2(v, 0.5)).rgb;
+        float glow = strength * kGlow * smoothstep(0.1, 0.7, v);
+        color = 1.0 - (1.0 - color) * (1.0 - heat * glow);
+        // Gradient over one drawable pixel, taken by hand so the line is the same width in every renderer.
+        float step = 1.0 / squareSide;
+        float right = values.sample(linearClamp, squareUV + float2(step, 0)).r;
+        float below = values.sample(linearClamp, squareUV + float2(0, step)).r;
+        float gradient = max(abs(right - v) + abs(below - v), 1e-4);
+        float line = 1.0 - smoothstep(0.5, 1.25, abs(v - kContourLevel) / gradient);
+        float3 contour = colorMap.sample(linearClamp, float2(kContourColor, 0.5)).rgb;
+        return mix(color, contour, 0.9 * line);
+    }
+
     /// Blends one overlay (Spotlight or Map) over `color` at `squareUV`.
     float3 applyOverlay(float3 color, uint mode, uint mapSide, float2 squareUV, float squareSide, float strength,
                         texture2d<float> values, texture2d<uint> slots, texture2d<float> colorMap, constant float4 *palette) {
-        constexpr sampler linearClamp(filter::linear, address::clamp_to_edge);
-        if (mode == 1) {
-            float v = values.sample(linearClamp, squareUV).r;
-            float alpha = strength * smoothstep(0.1, 0.4, v);
-            float3 heat = colorMap.sample(linearClamp, float2(v, 0.5)).rgb;
-            return mix(color, heat, alpha);
-        }
-        if (mode == 2) {
-            float side = float(mapSide);
-            uint2 cell = uint2(clamp(floor(squareUV * side), 0.0, side - 1.0));
-            uint slot = slots.read(cell).r;
-            if (slot != kNoSlot) {
-                float v = values.sample(linearClamp, squareUV).r;
-                float alpha = strength * smoothstep(0.1, 0.4, v);
-                color = mix(color, palette[slot].rgb, alpha);
-            }
-            // One drawable pixel to the right and below: a different slot there marks a region edge.
-            float step = 1.0 / squareSide;
-            uint2 right = uint2(clamp(floor((squareUV + float2(step, 0)) * side), 0.0, side - 1.0));
-            uint2 below = uint2(clamp(floor((squareUV + float2(0, step)) * side), 0.0, side - 1.0));
-            bool isEdge = (slots.read(right).r != slot) || (slots.read(below).r != slot);
-            if (isEdge) { color *= kMapEdgeDarkening; }
-        }
+        if (mode == 1) { return applySpotlight(color, squareUV, squareSide, strength, values, colorMap); }
+        if (mode == 2) { return applyDotField(color, mapSide, squareUV, squareSide, strength, values, slots, palette); }
         return color;
     }
 

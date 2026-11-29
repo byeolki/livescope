@@ -50,7 +50,9 @@ public struct FixtureContent {
         let rows = InspectorRows.make(frame: featureFrame, patch: patch, level: level, catalog: catalog, showUnlabelled: false)
         return Inspection(
             patch: patch, gridSide: analysis.grid.side, level: level,
-            rows: rows.map { Inspection.Row(row: $0, crops: images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
+            rows: rows.map {
+                Inspection.Row(row: $0, crops: images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow), firing: firing(of: $0.feature))
+            },
             isSample: isSample)
     }
 
@@ -98,6 +100,41 @@ public struct FixtureContent {
             break
         }
         return content
+    }
+
+    /// The fixture frame's real readout from the layer-11 models (T1 acceptance run, 2026-11-29), for S5 screens.
+    public static let sampleReadout = (
+        classes: ["digital clock", "envelope", "cash machine"],
+        rows: [[Float(0.279), 0.129, 0.067], [0.287, 0.123, 0.074], [0.253, 0.143, 0.066]])
+
+    /// S5 content for the fixture's strongest labelled feature in each S5 state.
+    public func causalContent(for state: ScreenState) -> CausalContent? {
+        guard let feature = catalog.features.first(where: { $0.labelShown && analysis.column($0.id) != nil })?.id else { return nil }
+        let name = catalog.features[feature].displayName(isInterim: catalog.interim)
+        let readout: CausalContent.Readout = switch state {
+        case .causalComputing: .computing
+        case .causalInactive: .inactive(crops: images.thumbnails(feature: feature, limit: CausalContent.inactiveCropLimit))
+        case .causalTailError: .tailError(reason: CausalEngine.Failure.noLogits.description)
+        default: .ready(classes: Self.sampleReadout.classes, rows: Self.sampleReadout.rows)
+        }
+        return CausalContent(
+            feature: feature, featureName: name, mode: state == .causalLive ? .live : .frozen, control: .matched(1648), readout: readout,
+            firing: state == .causalInactive ? [] : firing(of: feature), gridSide: analysis.grid.side)
+    }
+
+    /// Where `feature` fires on the fixture frame, per patch 0...1 of its catalog scale.
+    public func firing(of feature: Int) -> [Float] {
+        featureFrame.firing(of: feature, scale: Float(catalog.features[feature].scale))
+    }
+
+    /// The Spotlight callout of `feature` on the fixture frame.
+    public func callout(for feature: Int) -> SpotlightCallout? {
+        SpotlightCallout(spotlight: spotlight(for: feature), label: catalog.features[feature].displayName(isInterim: catalog.interim))
+    }
+
+    /// The exact Spotlight of `feature` on the fixture frame.
+    public func spotlight(for feature: Int) -> SpotlightOverlay? {
+        analysis.column(feature).map { SpotlightOverlay(column: $0, scale: Float(catalog.features[feature].scale), side: analysis.grid.side) }
     }
 
     /// Example HUD numbers for fixture screens (Mac proxy from the w1 benchmark).

@@ -16,6 +16,12 @@ public struct SpotlightOverlay: Equatable, Sendable {
         values = column.values.map { min(max($0 / scale, 0), 1) }
         self.side = side
     }
+
+    /// The strongest patch and its value, where the Spotlight callout is pinned; nil when nothing is active.
+    public var peak: (patch: Int, value: Float)? {
+        guard let index = values.indices.max(by: { values[$0] < values[$1] }), values[index] > 0 else { return nil }
+        return (index, values[index])
+    }
 }
 
 /// What is drawn over the analysed square.
