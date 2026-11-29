@@ -541,6 +541,9 @@ public final class LiveViewModel {
                 if content.phase == .sampleMode { samples.select(content.selectedSample) }
                 if case .loadingModel = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
                 if case .modelError = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
+            } catch is CancellationError {
+                // A newer load replaced this one (Try again, or a QA capture); it is not a failure to show.
+                return
             } catch {
                 Self.logger.error("model load failed: \(String(describing: error), privacy: .public)")
                 content.phase = .modelError(reason: String(describing: error))
