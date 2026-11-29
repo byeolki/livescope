@@ -70,8 +70,10 @@ public final class LiveViewModel {
             UserDefaults.standard.removeObject(forKey: Self.settingsKey)
             UserDefaults.standard.removeObject(forKey: Self.firstLaunchKey)
         }
-        settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
+        var loaded = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
             ?? AppSettings(isDebugBuild: configuration.showsHUD)
+        if configuration.isDemoFootage { loaded.showsHUD = false }
+        settings = loaded
         do {
             renderer = try LiveFrameRenderer(colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
         } catch {

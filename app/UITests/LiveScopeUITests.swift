@@ -202,7 +202,8 @@ final class DemoSceneTests: XCTestCase {
     @MainActor
     private func launchOnDog(_ extra: String = "") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-livescopeScenario", "sample=0;level=fine" + extra]
+        // Demo footage: default settings, no debug HUD.
+        app.launchArguments = ["-livescopeDemo", "-livescopeScenario", "sample=0;level=fine" + extra]
         app.launch()
         XCTAssertTrue(railItems(app).firstMatch.waitForExistence(timeout: EndToEndTests.modelTimeout))
         sleep(2)
