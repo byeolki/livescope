@@ -9,6 +9,8 @@ public struct FeatureBrowserLayout<SearchField: View, Results: View>: View {
     let filter: BrowserLevelFilter
     let showUnlabelled: Bool
     let isUnlabelledForced: Bool
+    /// False without a catalog: search, filter and toggle would act on nothing, so only the message shows.
+    let showsControls: Bool
     var onFilter: (BrowserLevelFilter) -> Void = { _ in }
     var onToggleUnlabelled: () -> Void = {}
     var onClose: () -> Void = {}
@@ -17,13 +19,14 @@ public struct FeatureBrowserLayout<SearchField: View, Results: View>: View {
     @Environment(\.colorScheme) private var scheme
 
     public init(
-        filter: BrowserLevelFilter, showUnlabelled: Bool, isUnlabelledForced: Bool,
+        filter: BrowserLevelFilter, showUnlabelled: Bool, isUnlabelledForced: Bool, showsControls: Bool = true,
         onFilter: @escaping (BrowserLevelFilter) -> Void = { _ in }, onToggleUnlabelled: @escaping () -> Void = {},
         onClose: @escaping () -> Void = {}, @ViewBuilder searchField: () -> SearchField, @ViewBuilder results: () -> Results
     ) {
         self.filter = filter
         self.showUnlabelled = showUnlabelled
         self.isUnlabelledForced = isUnlabelledForced
+        self.showsControls = showsControls
         self.onFilter = onFilter
         self.onToggleUnlabelled = onToggleUnlabelled
         self.onClose = onClose
@@ -39,9 +42,11 @@ public struct FeatureBrowserLayout<SearchField: View, Results: View>: View {
                 Spacer()
                 CloseButton(action: onClose)
             }
-            searchField
-            ChipPicker(options: BrowserLevelFilter.allCases, selection: filter, title: \.title, onSelect: onFilter)
-            ToggleChip(title: "Show unlabelled", isOn: showUnlabelled || isUnlabelledForced, isEnabled: !isUnlabelledForced, action: onToggleUnlabelled)
+            if showsControls {
+                searchField
+                ChipPicker(options: BrowserLevelFilter.allCases, selection: filter, title: \.title, onSelect: onFilter)
+                ToggleChip(title: "Show unlabelled", isOn: showUnlabelled || isUnlabelledForced, isEnabled: !isUnlabelledForced, action: onToggleUnlabelled)
+            }
             results
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
@@ -166,7 +171,7 @@ public struct FeatureBrowserView: View {
 
     public var body: some View {
         FeatureBrowserLayout(
-            filter: filter, showUnlabelled: showUnlabelled, isUnlabelledForced: catalog?.interim ?? false,
+            filter: filter, showUnlabelled: showUnlabelled, isUnlabelledForced: catalog?.interim ?? false, showsControls: catalog != nil,
             onFilter: { filter = $0 }, onToggleUnlabelled: { showUnlabelled.toggle() }, onClose: onClose
         ) {
             SearchFieldFrame { TextField("Search labels", text: $query).autocorrectionDisabled() }
