@@ -30,7 +30,7 @@ struct BrowserDetailSnapshotTests {
         return FeatureBrowserLayout(filter: .all, showUnlabelled: false, isUnlabelledForced: false, showsControls: state != .browserCatalogMissing) {
             SearchFieldFrame {
                 Text(query.isEmpty ? "Search labels" : query)
-                    .foregroundStyle(query.isEmpty ? Color.secondary : Color.primary)
+                    .foreground(query.isEmpty ? Palette.secondaryText : Palette.primaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } results: {

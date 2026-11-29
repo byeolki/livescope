@@ -153,6 +153,7 @@ public struct FeatureBrowserView: View {
     let missingReason: String?
     var onOpen: (Int) -> Void
     var onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @State private var query = ""
     @State private var filter = BrowserLevelFilter.all
     @State private var showUnlabelled = false
@@ -174,7 +175,11 @@ public struct FeatureBrowserView: View {
             filter: filter, showUnlabelled: showUnlabelled, isUnlabelledForced: catalog?.interim ?? false, showsControls: catalog != nil,
             onFilter: { filter = $0 }, onToggleUnlabelled: { showUnlabelled.toggle() }, onClose: onClose
         ) {
-            SearchFieldFrame { TextField("Search labels", text: $query).autocorrectionDisabled() }
+            SearchFieldFrame {
+                // The system placeholder grey is about 1.7:1 on the field; the prompt uses the secondary text colour.
+                TextField("Search labels", text: $query, prompt: Text("Search labels").foregroundStyle(Palette.secondaryText.resolve(scheme)))
+                    .autocorrectionDisabled()
+            }
         } results: {
             results
         }
