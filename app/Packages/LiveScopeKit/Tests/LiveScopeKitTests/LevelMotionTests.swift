@@ -46,9 +46,11 @@ struct OverlayCrossFadeTests {
     }
 
     @Test func `progress 0 shows the old overlay, 1 the new one, and half blends them`() throws {
-        let gray = SIMD3<Float>(repeating: 100)
-        let oldColor = gray + 0.6 * (SIMD3(255, 0, 0) - gray)
-        let newColor = gray + 0.6 * (SIMD3(0, 0, 255) - gray)
+        // The dot at the centre of a full-strength cell: hue at 0.78 over the darkening halo.
+        let alpha: Float = 0.6 * 1.3
+        let haloed = SIMD3<Float>(repeating: 100 * (1 - 0.45 * alpha * 0.75))
+        let oldColor = haloed + alpha * (SIMD3(255, 0, 0) - haloed)
+        let newColor = haloed + alpha * (SIMD3(0, 0, 255) - haloed)
         #expect(simd_abs(try centre(progress: 0) - oldColor).max() <= 2)
         #expect(simd_abs(try centre(progress: 1) - newColor).max() <= 2)
         #expect(simd_abs(try centre(progress: nil) - newColor).max() <= 2)
