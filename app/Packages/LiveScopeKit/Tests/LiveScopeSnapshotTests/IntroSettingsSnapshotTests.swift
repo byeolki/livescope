@@ -82,7 +82,7 @@ struct IntroSettingsSnapshotTests {
         let view = AboutSection(about: Self.about, samplePhotoCredits: Self.sampleCredits, onShowPhotoCredits: {})
             .padding(.horizontal, Tokens.Space.m)
             .frame(width: size.width, height: size.height, alignment: .top)
-            .background(Palette.surface.resolve(.light))
+            .background(Palette.surface)
         let withoutCredits = AboutSection(about: Self.about, onShowPhotoCredits: {})
             .padding(.horizontal, Tokens.Space.m)
             .frame(width: size.width, height: size.height, alignment: .top)
