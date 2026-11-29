@@ -96,3 +96,35 @@ Measured on the same 500 images (128,000 patch tokens, Open Images, app view). T
 - **G1/G2 overflow above 5% on Open Images at L11** (above). Decide whether to raise the 48 cap or accept the overflow. This is the conductor's or owner's call.
 - **SC9b demo path:** needs the owner's photos and the `demo-candidates` picks (w3-ml T1). Run: `livescope causal … --demo-features <picks>`.
 - **SC9b related path:** needs a GPU for the text judgement. Pending for the next rental or w3, within the cap.
+
+## Readout cross-check for w3-app T1 (2026-11-29)
+
+- **What `demo-image` used** (w1-ml renders in `artifacts/4addb00fe6ff/demo-images/`):
+  - PyTorch fp32 on the CPU: backbone, SAE, top-k and tail.
+  - Preprocessing: EXIF-upright, centre square crop, PIL Lanczos resize to 224, 8-bit RGB. ImageNet mean/std is applied inside the model.
+  - The inputs were regenerated images saved as JPEG quality 92: `generated0-3.jpg` and **`fixture-frame.jpg`, a quality-92 re-save of the fixture frame**. These are not the stub's `fixtures/frame.jpg`, which is quality 95.
+- **New: `livescope readout --set SET --stats STATS --images DIR --out JSON`.**
+  - Computes the same readout (rail, ablated feature = strongest rail feature, matched control, three probability rows) through two paths:
+    - PyTorch fp32 on the CPU.
+    - The exported Core ML models: encoder `CPU_AND_NE` → top-k `CPU_ONLY` → tail `CPU_AND_NE`, fp16.
+  - Writes both, with per-row max |Δp| over all 1,000 classes, and the SHA-256 of each input.
+  - Test: `tests/test_zoom.py::test_readout_cli_compares_pytorch_and_coreml_on_stub`.
+- **Reference written:** `artifacts/4addb00fe6ff/readout-coreml.json`. It covers the 5 `demo-image` inputs plus the stub's `fixtures/frame.jpg` (`stub-fixture-frame.jpg`), at all 3 levels. The inputs are kept in `ml/.cache/readout-images/`.
+- **PyTorch fp32 vs Core ML fp16, max |Δp| over all images and levels:**
+  - original 0.0057
+  - ablated 0.0070
+  - control 0.0063
+  - ablation deltas 0.0032
+
+  The rail and the ablated feature agree at every level. The control differs in 3 of 18 cases, where two candidates sit close in mass.
+- **Why the app saw up to 0.031:** most of the gap comes from the input file, not precision. Original row on the same fixture scene:
+
+  | Input | Backend | digital clock | envelope |
+  |-|-|-|-|
+  | `fixture-frame.jpg` (q92, used by `demo-image`) | PyTorch | 0.260 | **0.158** |
+  | `fixture-frame.jpg` (q92, used by `demo-image`) | Core ML | 0.265 | 0.155 |
+  | stub `fixtures/frame.jpg` (q95) | PyTorch | 0.272 | 0.140 |
+  | stub `fixtures/frame.jpg` (q95) | Core ML | 0.277 | **0.137** |
+
+  The app's 0.13 envelope matches the Core ML reference for the stub frame (0.137) to within ~0.007. The w1 `demo-image` number (0.158) came from the re-saved q92 file.
+- **For the app:** compare against the `stub-fixture-frame.jpg` entries (sha256 `43a4d9f8…`) in `readout-coreml.json`, or feed the app the exact files from `ml/.cache/readout-images/`.

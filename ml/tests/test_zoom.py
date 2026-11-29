@@ -58,3 +58,17 @@ def test_zoom_and_demo_image_cli_on_stub(stub_with_stats, tmp_path):
     assert main(["demo-image", "--sae", str(stub), "--stats", str(stats), "--images", str(images), "--limit", "1",
                  "--out", str(demo), "--device", "cpu"]) == 0
     assert sorted(p.name.split("-")[-1] for p in demo.glob("*.png")) == ["coarse.png", "fine.png", "mid.png"]
+
+
+def test_readout_cli_compares_pytorch_and_coreml_on_stub(stub_with_stats, tmp_path):
+    stub, images, stats = stub_with_stats
+    one = tmp_path / "one"
+    one.mkdir()
+    (one / "a.jpg").write_bytes(sorted(images.glob("*.jpg"))[0].read_bytes())
+    out = tmp_path / "readout.json"
+    assert main(["readout", "--set", str(stub), "--stats", str(stats), "--images", str(one), "--out", str(out)]) == 0
+    doc = json.loads(out.read_text())
+    assert [lv["level"] for lv in doc["images"][0]["levels"]] == ["coarse", "mid", "fine"]
+    assert doc["images"][0]["sha256"] and doc["max_abs_diff"]["original"] < 0.05
+    first = doc["images"][0]["levels"][0]
+    assert set(first["pytorch_fp32_cpu"]["rows"]) == {"original", "ablated", "control"}

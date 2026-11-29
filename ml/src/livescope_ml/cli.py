@@ -588,6 +588,84 @@ def run_score(args: argparse.Namespace) -> int:
     return 0
 
 
+def add_readout_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--set", required=True, help="exported set (models, sae.safetensors)")
+    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--images", required=True, help="folder of .jpg/.jpeg/.png images")
+    p.add_argument("--level", default="all", choices=("coarse", "mid", "fine", "all"))
+    p.add_argument("--out", required=True, help="readout JSON (both backends and their differences)")
+
+
+def run_readout(args: argparse.Namespace) -> int:
+    import hashlib
+    import json
+
+    import coremltools as ct
+    import numpy as np
+    import torch
+
+    from livescope_ml.backbone import Backbone, Tail, load_classifier
+    from livescope_ml.checkpoint import load_sae
+    from livescope_ml.data.synsets import display_names
+    from livescope_ml.export.coreml import COMPUTE_UNITS, ENCODER_NAME, TAIL_NAME, TOPK_NAME, TopKGraph
+    from livescope_ml.frames import FeatureTable
+    from livescope_ml.preprocess import app_view, to_tensor01
+    from livescope_ml.readout import (compare, coreml_activations, pytorch_activations, readout, summarise_rows)
+    from livescope_ml.stats import IMAGE_SUFFIXES, open_exif_upright
+    from livescope_ml.zoom import Level
+
+    set_dir = Path(args.set)
+    sae = load_sae(set_dir)
+    cfg = sae.config
+    classifier = load_classifier()
+    backbone = Backbone(classifier, cfg.layer, cfg.input_size).eval()
+    tail = Tail(classifier, cfg.layer).eval()
+    topk = TopKGraph(cfg.group_ranges, cfg.slots)
+    models = {n: ct.models.MLModel(str(set_dir / f"{n}.mlpackage"), compute_units=COMPUTE_UNITS[n])
+              for n in (ENCODER_NAME, TOPK_NAME, TAIL_NAME)}
+    table = FeatureTable.from_stats(Path(args.stats))
+    decoder = sae.decoder_raw_space().detach().float()
+    classes = display_names()
+    levels = list(Level) if args.level == "all" else [Level[args.level.upper()]]
+
+    def torch_tail(residual):
+        with torch.no_grad():
+            return tail(residual).float().numpy()
+
+    def coreml_tail(residual):
+        return models[TAIL_NAME].predict({"residual": residual.numpy().astype(np.float16)})["logits"].astype(np.float32)
+
+    results, worst = [], {"original": 0.0, "ablated": 0.0, "control": 0.0, "deltas": 0.0}
+    for path in sorted(p for p in Path(args.images).iterdir() if p.suffix.lower() in IMAGE_SUFFIXES):
+        view = app_view(open_exif_upright(path), cfg.input_size)
+        pt = pytorch_activations(backbone, sae, topk, to_tensor01(view))
+        cm = coreml_activations(models[ENCODER_NAME], models[TOPK_NAME], view, cfg.groups)
+        entry = {"image": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "levels": []}
+        for level in levels:
+            a, b = readout(pt, table, level, decoder, torch_tail), readout(cm, table, level, decoder, coreml_tail)
+            diff = compare(a, b)
+            for key, name in (("original", "max_abs_diff_original"), ("ablated", "max_abs_diff_ablated"),
+                              ("control", "max_abs_diff_control"), ("deltas", "max_abs_diff_deltas")):
+                worst[key] = max(worst[key], diff.get(name, 0.0))
+            entry["levels"].append({"level": level.name.lower(), "pytorch_fp32_cpu": summarise_rows(a, classes),
+                                    "coreml_fp16": summarise_rows(b, classes), "difference": diff})
+        results.append(entry)
+    doc = {
+        "set": set_dir.name, "sae_id": set_dir.name,
+        "preprocessing": "EXIF-upright, centre square crop, PIL Lanczos resize to %d, 8-bit RGB; ImageNet mean/std "
+                         "inside the model" % cfg.input_size,
+        "pytorch": "PyTorch fp32 on CPU (what `livescope demo-image` renders)",
+        "coreml": "LiveScopeEncoder CPU_AND_NE -> LiveScopeTopK CPU_ONLY -> LiveScopeTail CPU_AND_NE, fp16",
+        "ablation": "feature = strongest rail feature at the level; control matched on mass and active patches "
+                    "(random-direction fallback); edits built in fp32 from W_dec / c",
+        "max_abs_diff": {k: round(v, 5) for k, v in worst.items()},
+        "images": results,
+    }
+    Path(args.out).write_text(json.dumps(doc, indent=1) + "\n")
+    print(json.dumps(doc["max_abs_diff"]))
+    return 0
+
+
 def add_export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
     p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
@@ -767,6 +845,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("demo-image", "render an overlay image with top features and a causal table"),
         ("label", "VLM labels for eligible features (crops, grids, vLLM, one retry)"),
         ("score", "held-out detection scoring of labels (confidence)"),
+        ("readout", "causal readouts through PyTorch fp32 and the exported Core ML models, with differences"),
     ):
         p = sub.add_parser(name, help=summary, description=summary)
         p.set_defaults(func=_todo(name))
@@ -792,6 +871,7 @@ COMMAND_ARGS = {
     "causal": (add_causal_args, run_causal),
     "zoom-check": (add_zoom_args, run_zoom),
     "demo-image": (add_demo_image_args, run_demo_image),
+    "readout": (add_readout_args, run_readout),
     "label": (add_label_args, run_label),
     "score": (add_label_args, run_score),
 }
