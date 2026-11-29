@@ -67,7 +67,7 @@ Judges (international, technical) and curious people who know nothing about SAEs
 
 ### F3 Inspect a patch (tap inspector)
 1. Tapping the image freezes the frame (live inference stops, the analysed frame stays on screen) and opens S2 Inspector as a sheet anchored to the tapped patch, which gets an outline.
-2. S2 lists that patch's active features, strongest first, grouped by Matryoshka level, each with label ("Feature #id" while the catalog is interim), confidence marker, activation bar and up to 2 example crops.
+2. S2 lists that patch's active features, strongest first, grouped by Matryoshka level, each with label ("Feature #id" while the catalog is interim; grey when low-confidence), activation bar and up to 2 example crops.
 3. Tapping another patch while frozen updates S2 in place. Tapping a feature row opens S4 Feature detail. "Resume" (the sheet's only button) closes S2 and resumes live inference.
 
 ### F4 Matryoshka zoom
@@ -116,7 +116,7 @@ Layout (iPhone portrait, visual v2, ADR-050): the capture screen is always dark.
 | `sampleMode` | sample photos chosen | the photo instead of camera, a strip of photo thumbnails, "Use camera" | swipe/select photo, Use camera |
 
 ### S2 Inspector (sheet over S1/S5, frozen frame)
-- Rows: one per active feature at the tapped patch (from the top-k slots, filtered by current level), grouped by level with a small group header ("Coarse", "Mid", "Fine"). Each row: label (or "Feature #id"), confidence marker (filled dot = shown label passed checks; hollow = low-confidence label, only visible with "Show unlabelled"), activation bar normalised by the feature's `scale` (its 99th-percentile activation; values above it fill the bar), up to 2 example crops inline.
+- Rows: one per active feature at the tapped patch (from the top-k slots, filtered by current level), grouped by level with a small group header ("Coarse", "Mid", "Fine"). Each row: label (or "Feature #id"), confidence shown by text colour (primary text = shown label passed checks; grey = low-confidence label, only visible with "Show unlabelled", also stated in the VoiceOver hint; ~~filled/hollow dot~~ replaced 2026-11-29, ADR-050), activation bar normalised by the feature's `scale` (its 99th-percentile activation; values above it fill the bar), up to 2 example crops inline.
 - Row actions: tap row opens S4; trailing "Ablate" opens S5 on this frozen frame.
 - States: `default`, `empty` ("No feature is active on this patch at this level. Try Fine." when level < Fine, else "No feature is active on this patch."), `frozenSample` (same as default on a sample photo).
 
