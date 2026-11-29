@@ -97,8 +97,13 @@ struct RailChip: View {
                 .strokeBorder(isSelected ? hue : .clear, lineWidth: Tokens.Rail.selectedBorder))
         .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Feature, \(item.name), strength \(Int((item.strength * 100).rounded())) percent")
+        .accessibilityLabel(Self.accessibilityText(for: item))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// VoiceOver reads the rail as "Feature, <label>, strength <n> percent" (01 section 8).
+    static func accessibilityText(for item: RailItem) -> String {
+        "Feature, \(item.name), strength \(Int((item.strength * 100).rounded())) percent"
     }
 
     /// Labels are capped at 28 characters with an ellipsis (01 section 8); the full label is in S4.
