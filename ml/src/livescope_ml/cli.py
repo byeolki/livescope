@@ -686,6 +686,36 @@ def run_readout(args: argparse.Namespace) -> int:
     return 0
 
 
+def add_results_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--set", action="append", required=True, metavar="LAYER=DIR",
+                   help="release set per layer, e.g. 11=$ARTIFACTS/4addb00fe6ff (repeat for each layer)")
+    p.add_argument("--project", default="results/project-numbers.json",
+                   help="hand-kept project numbers with their sources (rental cost, app size, device checks)")
+    p.add_argument("--out", default="results", help="output folder (numbers.json, results.md, figures/)")
+
+
+def run_results(args: argparse.Namespace) -> int:
+    import json
+
+    from livescope_ml.results import figures, layer_numbers, results_markdown
+
+    sets = {}
+    for item in args.set:
+        layer, _, path = item.partition("=")
+        sets[int(layer)] = Path(path)
+    out = Path(args.out)
+    (out / "figures").mkdir(parents=True, exist_ok=True)
+    numbers = {
+        "layers": {d.name: layer_numbers(d, f"artifacts/{d.name}") for d in sets.values()},
+        "project": json.loads(Path(args.project).read_text()),
+        "figures": [str(p.relative_to(out)) for p in figures(sets, out / "figures")],
+    }
+    (out / "numbers.json").write_text(json.dumps(numbers, indent=1) + "\n")
+    (out / "results.md").write_text(results_markdown(numbers))
+    print(f"wrote {out / 'numbers.json'}, {out / 'results.md'} and {len(numbers['figures'])} figures")
+    return 0
+
+
 def add_export_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--stub", action="store_true", help="export the contract stub set from a seeded random SAE")
     p.add_argument("--sae", help="export a trained SAE run directory (default out: $ARTIFACTS/<sae-id>)")
@@ -866,6 +896,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("label", "VLM labels for eligible features (crops, grids, vLLM, one retry)"),
         ("score", "held-out detection scoring of labels (confidence)"),
         ("readout", "causal readouts through PyTorch fp32 and the exported Core ML models, with differences"),
+        ("results", "numbers.json, results.md and figures from the release sets"),
     ):
         p = sub.add_parser(name, help=summary, description=summary)
         p.set_defaults(func=_todo(name))
@@ -892,6 +923,7 @@ COMMAND_ARGS = {
     "zoom-check": (add_zoom_args, run_zoom),
     "demo-image": (add_demo_image_args, run_demo_image),
     "readout": (add_readout_args, run_readout),
+    "results": (add_results_args, run_results),
     "label": (add_label_args, run_label),
     "score": (add_label_args, run_score),
 }

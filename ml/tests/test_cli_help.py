@@ -5,7 +5,7 @@ import pytest
 
 from livescope_ml.cli import W2_ONLY, build_parser, main
 
-SUBCOMMANDS = ["readout", "extract", "train", "eval", "stats", "crops", "label", "score", "review", "causal",
+SUBCOMMANDS = ["results", "readout", "extract", "train", "eval", "stats", "crops", "label", "score", "review", "causal",
                "zoom-check", "export", "bundle", "demo-image", "demo-candidates", "gallery"]
 README = Path(__file__).resolve().parents[1] / "README.md"
 SCRIPTS = sorted((Path(__file__).resolve().parents[1] / "scripts").glob("*.sh"))
