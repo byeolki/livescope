@@ -96,6 +96,19 @@ class Backbone(nn.Module):
 
     forward_to = forward
 
+    def forward_layers(self, images01: torch.Tensor, layers: tuple[int, ...]) -> list[torch.Tensor]:
+        """Residuals at several read layers (each <= self.layer) from one pass, in the order given."""
+        wanted = set(layers)
+        if max(wanted) > self.layer:
+            raise ValueError(f"layers {layers} exceed the truncation at {self.layer}")
+        captured = {}
+        x = self.stem(images01)
+        for index, block in enumerate(self.blocks, start=1):
+            x = block(x)
+            if index in wanted:
+                captured[index] = x
+        return [captured[layer] for layer in layers]
+
 
 class Tail(nn.Module):
     """`blocks[L..11]`, final norm, concat(CLS, mean of patch tokens; registers excluded), linear head."""

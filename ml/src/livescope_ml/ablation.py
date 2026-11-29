@@ -41,7 +41,7 @@ def random_direction(like: torch.Tensor, seed: int) -> torch.Tensor:
     """Random direction with the same length as `like` (decoder rows all have length 1 / c)."""
     gen = torch.Generator().manual_seed(seed)
     r = torch.randn(like.shape[-1], generator=gen, dtype=torch.float32)
-    return (r / r.norm() * like.float().norm()).to(like.dtype)
+    return (r / r.norm() * like.float().cpu().norm()).to(device=like.device, dtype=like.dtype)
 
 
 @dataclass(frozen=True)

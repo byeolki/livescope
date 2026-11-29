@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "livescope/catalog.v1.json",
-  "title": "LiveScope FeatureCatalog catalog.json, contract 1 (docs/design/04-model-contract.md section 4)",
+  "title": "LiveScope FeatureCatalog catalog.json (format v1), contract 2 (docs/design/04-model-contract.md section 4)",
   "description": "A feature with frequency 0 is dead: it gets 0 thumbnails and is never eligible in the app.",
   "type": "object",
   "required": ["contract", "saeId", "dSae", "groups", "slots", "layer", "interim", "thumbTiers", "metrics", "features"],
   "additionalProperties": false,
   "properties": {
-    "contract": {"const": 1},
+    "contract": {"const": 2},
     "saeId": {"type": "string", "pattern": "^[0-9a-f]{12}$"},
     "dSae": {"type": "integer", "minimum": 1},
     "groups": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1},

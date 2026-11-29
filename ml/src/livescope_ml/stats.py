@@ -42,12 +42,19 @@ class AppViewDataset(Dataset):
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png"}
 
 
-def folder_images(folder: Path) -> list[ExampleImage]:
-    """Every .jpg/.jpeg/.png in a folder, upright per EXIF orientation (phone photos)."""
+def open_exif_upright(path: Path) -> Image.Image:
     from PIL import ImageOps
 
+    return ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+
+
+def folder_images(folder: Path) -> list[ExampleImage]:
+    """Every .jpg/.jpeg/.png in a folder, upright per EXIF orientation (phone photos). Openers are picklable
+    (functools.partial of module functions) so DataLoader workers work under spawn as well as fork."""
+    from functools import partial
+
     paths = sorted(p for p in folder.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)
-    return [ExampleImage(p.stem, lambda p=p: ImageOps.exif_transpose(Image.open(p)).convert("RGB")) for p in paths]
+    return [ExampleImage(p.stem, partial(open_exif_upright, p)) for p in paths]
 
 
 class StatsAccumulator:

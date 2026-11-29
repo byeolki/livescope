@@ -62,34 +62,47 @@ def thumb_path(crops_dir, feature: int, rank: int):
     return crops_dir / "thumbs" / f"{feature:05d}" / f"{rank:02d}.jpg"
 
 
+def _render_one_image(args) -> tuple[int, int]:
+    opener, items, grid, crops_dir, thumbs_per_feature, review_features, review_per_feature = args
+    from livescope_ml.review import review_crop_path
+
+    image = opener()
+    thumbs = reviews = 0
+    for f, rank, patch in items:
+        if rank < thumbs_per_feature:
+            path = thumb_path(crops_dir, f, rank)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(thumbnail_jpeg(image, patch, grid))
+            thumbs += 1
+        if f in review_features and rank < review_per_feature:
+            path = review_crop_path(crops_dir, f, rank)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            review_crop(image, patch, grid).save(path, "JPEG", quality=90)
+            reviews += 1
+    return thumbs, reviews
+
+
 def render_example_crops(examples: dict, images: dict, grid: int, crops_dir, thumbs_per_feature: int,
-                         review_features: set[int], review_per_feature: int) -> dict[str, int]:
+                         review_features: set[int], review_per_feature: int, workers: int = 1) -> dict[str, int]:
     """Writes app thumbnails (top `thumbs_per_feature` ranks of every feature) and review crops (top
     `review_per_feature` of the sampled features). `examples` holds parallel lists from top_examples.parquet;
     `images` maps image id -> zero-arg loader of the upright original. Each image is decoded once."""
     from collections import defaultdict
 
-    from livescope_ml.review import review_crop_path
-
     jobs = defaultdict(list)
     for f, rank, image_id, patch in zip(examples["feature"], examples["rank"], examples["image_id"], examples["patch"]):
         if rank < thumbs_per_feature or (f in review_features and rank < review_per_feature):
             jobs[image_id].append((int(f), int(rank), int(patch)))
-    counts = {"thumbs": 0, "review": 0, "missing_images": 0}
-    for image_id, items in jobs.items():
-        if image_id not in images:
-            counts["missing_images"] += 1
-            continue
-        image = images[image_id]()
-        for f, rank, patch in items:
-            if rank < thumbs_per_feature:
-                path = thumb_path(crops_dir, f, rank)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(thumbnail_jpeg(image, patch, grid))
-                counts["thumbs"] += 1
-            if f in review_features and rank < review_per_feature:
-                path = review_crop_path(crops_dir, f, rank)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                review_crop(image, patch, grid).save(path, "JPEG", quality=90)
-                counts["review"] += 1
+    counts = {"thumbs": 0, "review": 0, "missing_images": sum(i not in images for i in jobs)}
+    tasks = [(images[i], items, grid, crops_dir, thumbs_per_feature, review_features, review_per_feature)
+             for i, items in jobs.items() if i in images]
+    if workers <= 1:
+        results = list(map(_render_one_image, tasks))
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(workers) as pool:
+            results = list(pool.map(_render_one_image, tasks, chunksize=16))
+    counts["thumbs"] = sum(t for t, _ in results)
+    counts["review"] = sum(r for _, r in results)
     return counts

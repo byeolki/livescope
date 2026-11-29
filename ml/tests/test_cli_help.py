@@ -8,6 +8,7 @@ from livescope_ml.cli import W2_ONLY, build_parser, main
 SUBCOMMANDS = ["extract", "train", "eval", "stats", "crops", "label", "score", "review", "causal",
                "zoom-check", "export", "bundle", "demo-image", "demo-candidates", "gallery"]
 README = Path(__file__).resolve().parents[1] / "README.md"
+SCRIPTS = sorted((Path(__file__).resolve().parents[1] / "scripts").glob("*.sh"))
 
 
 def subcommand_help(capsys, name: str) -> str:
@@ -33,11 +34,11 @@ def test_w2_only_commands_exit_with_reason(name, capsys):
 def runbook_invocations() -> list[tuple[str, list[str]]]:
     """(subcommand, flags) for every `livescope <subcommand> ...` line inside the README's code blocks."""
     text = README.read_text()
-    blocks = re.findall(r"```bash\n(.*?)```", text, flags=re.S)
+    blocks = re.findall(r"```bash\n(.*?)```", text, flags=re.S) + [p.read_text() for p in SCRIPTS]
     found = []
     for block in blocks:
         for line in block.replace("\\\n", " ").splitlines():
-            match = re.search(r"\blivescope ([a-z][a-z-]*)(.*)", line)
+            match = re.search(r"(?:\blivescope|\$LS) ([a-z][a-z-]*)(.*)", line)
             if match:
                 found.append((match.group(1), re.findall(r"(?<![\w-])(--[a-z][a-z0-9-]*)", match.group(2))))
     return found
