@@ -161,7 +161,8 @@ public final class LiveViewModel {
     private func makePresenter(_ models: ModelSet) -> RailPresenter {
         var presenter = RailPresenter(
             bundle: models.catalogBundle, layout: models.contract.layout, showUnlabelled: settings.showsUnlabelled,
-            parameters: settings.isStabilisationOff ? .off : .tuned)
+            // Stabilising over time means nothing for a single still, so sample photos use the raw ranking.
+            parameters: settings.isStabilisationOff || content.phase == .sampleMode ? .off : .tuned)
         presenter.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
         return presenter
     }
@@ -452,7 +453,14 @@ public final class LiveViewModel {
             return
         }
         content.level = newLevel
-        presenter.setLevel(newLevel, at: ProcessInfo.processInfo.systemUptime)
+        if content.phase == .sampleMode, let models, let analysis = latestAnalysis, let frame = latestFrame {
+            presenter = makePresenter(models)
+            _ = presenter.update(
+                frame: analysis.frame, side: models.contract.grid.side, at: frame.timestamp,
+                spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        } else {
+            presenter.setLevel(newLevel, at: ProcessInfo.processInfo.systemUptime)
+        }
         content.rail = presenter.railItems()
         self.presenter = presenter
         if let inspection = content.inspection { inspect(inspection.patch) }
@@ -565,7 +573,13 @@ public final class LiveViewModel {
             renderer?.render(FrameContent(pixelBuffer: captured.pixelBuffer, isMirrored: captured.isMirroredForDisplay))
             return
         }
-        guard let output = await engine.process(captured), var presenter, content.inspection == nil else { return }
+        guard let output = await engine.process(captured), content.inspection == nil else { return }
+        // A sample photo is one still: rank it afresh, so the rail depends only on the photo and the level.
+        if content.phase == .sampleMode {
+            presenter = makePresenter(models)
+            lastRailUpdate = 0
+        }
+        guard var presenter else { return }
         let analysis = output.analysis
         latestAnalysis = analysis
         latestFrame = output.frame
