@@ -210,6 +210,16 @@ struct ChipPicker<Option: Hashable>: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        // At the largest text sizes the tabs no longer fit the sheet's width: they scroll instead of pushing the
+        // whole sheet off screen.
+        ViewThatFits(in: .horizontal) {
+            tabs
+            ScrollView(.horizontal, showsIndicators: false) { tabs }
+        }
+        .overlay(alignment: .bottom) { HairlineDivider() }
+    }
+
+    private var tabs: some View {
         HStack(spacing: Tokens.Space.l) {
             ForEach(options, id: \.self) { option in
                 let isSelected = option == selection
@@ -233,7 +243,6 @@ struct ChipPicker<Option: Hashable>: View {
             }
             Spacer(minLength: 0)
         }
-        .overlay(alignment: .bottom) { HairlineDivider() }
     }
 }
 

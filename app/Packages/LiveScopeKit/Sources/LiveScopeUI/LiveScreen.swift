@@ -42,6 +42,9 @@ public struct LiveScreen: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        // The instrument has fixed geometry (a square image and five 44 pt strips): text grows through the standard
+        // sizes, and the accessibility sizes are capped here; sheets (S3, S4, S6) take every size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var grid: PatchGrid { PatchGrid(inputSize: content.gridSide * PatchGrid.patchSize) }
@@ -115,6 +118,9 @@ public struct LiveScreen: View {
             }
             .padding(.horizontal, Tokens.Space.m)
             .padding(.top, Tokens.Space.xs)
+            // Labels on glass over the image are instrument markings sized to the square; they stay at the default
+            // size and the level scale offers the large content viewer instead.
+            .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .clipped()
         .accessibilityElement(children: .contain)
@@ -256,7 +262,7 @@ public struct LiveScreen: View {
 
     /// Quiet action leading, the one filled primary trailing in the accent (house-style visual 4).
     private func buttons(quiet: (String, () -> Void)?, primary: (String, () -> Void)) -> some View {
-        HStack(spacing: Tokens.Space.s) {
+        ActionRow {
             if let quiet {
                 Button(quiet.0, action: quiet.1)
                     .font(Tokens.TypeScale.headline)
@@ -264,9 +270,10 @@ public struct LiveScreen: View {
                     .frame(minHeight: Tokens.Control.minimumTapTarget)
                     .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
+        } primary: {
             PrimaryButton(title: primary.0, action: primary.1)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var rail: some View {

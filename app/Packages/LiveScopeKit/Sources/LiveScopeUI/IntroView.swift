@@ -43,9 +43,9 @@ public struct IntroView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("A photo with the feature overlay: coloured dots show where different features are active")
             Spacer(minLength: Tokens.Space.m)
-            HStack(spacing: Tokens.Space.s) {
+            ActionRow {
                 QuietButton(title: "Try sample photos", action: onTrySamples)
-                Spacer(minLength: 0)
+            } primary: {
                 PrimaryButton(title: "Start microscope", action: onStart)
             }
             .padding(.bottom, insets.bottom + Tokens.Space.m)
@@ -55,5 +55,6 @@ public struct IntroView: View {
         .background(Palette.page.dark)
         // S0 opens onto the always-dark capture screen, so it shares its appearance.
         .environment(\.colorScheme, .dark)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }

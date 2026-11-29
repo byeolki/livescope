@@ -54,6 +54,7 @@ struct AnalysedSquareMarks<Trailing: View>: View {
                 trailing
             }
             .frame(width: max(square.width - 2 * Self.inset, 0), height: max(square.height - 2 * Self.inset, 0), alignment: .bottom)
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .offset(x: square.minX + Self.inset, y: square.minY + Self.inset)
         }
         .allowsHitTesting(false)
@@ -110,6 +111,7 @@ struct SpotlightCalloutView: View {
                 .position(x: clampedX(anchor.x), y: labelCentreY)
         }
         .allowsHitTesting(false)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Strongest at patch \(callout.patch + 1): \(callout.label), \(callout.valueText)")
     }
@@ -210,8 +212,10 @@ struct PrimaryButton: View {
             }
             .font(Tokens.TypeScale.headline)
             .foregroundStyle(Palette.onPrimaryFill)
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, Tokens.Space.m)
-            .frame(height: Tokens.Control.minimumTapTarget)
+            .frame(minHeight: Tokens.Control.minimumTapTarget)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.primaryFill))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
         }
@@ -279,6 +283,27 @@ public struct PhoneScaledLayout<Content: View>: View {
                 .scaleEffect(scale, anchor: .topLeading)
                 .frame(width: designSize.width * scale, height: designSize.height * scale, alignment: .topLeading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// A quiet action and the primary one in a row, stacked (primary first) when large text no longer fits the row,
+/// so neither label is cut.
+struct ActionRow<Quiet: View, Primary: View>: View {
+    @ViewBuilder let quiet: Quiet
+    @ViewBuilder let primary: Primary
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Tokens.Space.s) {
+                quiet
+                Spacer(minLength: Tokens.Space.s)
+                primary
+            }
+            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                primary
+                quiet
+            }
         }
     }
 }
