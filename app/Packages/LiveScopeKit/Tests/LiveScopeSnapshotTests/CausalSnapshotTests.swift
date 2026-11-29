@@ -16,6 +16,7 @@ struct CausalSnapshotTests {
         var content = fixture.content(for: .liveLive, samplePhotos: [], showsHUD: true)
         content.causal = causal
         content.spotlightFeature = causal.feature
+        content.callout = state == .causalInactive ? nil : fixture.callout(for: causal.feature)
         let spotlight = state == .causalInactive ? nil : fixture.spotlight(for: causal.feature)
         let frame = FrameSurface.rendered { size in
             let renderer = try? OffscreenFrameRenderer(pixelSize: size, colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)

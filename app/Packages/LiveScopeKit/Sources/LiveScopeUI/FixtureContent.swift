@@ -50,7 +50,9 @@ public struct FixtureContent {
         let rows = InspectorRows.make(frame: featureFrame, patch: patch, level: level, catalog: catalog, showUnlabelled: false)
         return Inspection(
             patch: patch, gridSide: analysis.grid.side, level: level,
-            rows: rows.map { Inspection.Row(row: $0, crops: images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
+            rows: rows.map {
+                Inspection.Row(row: $0, crops: images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow), firing: firing(of: $0.feature))
+            },
             isSample: isSample)
     }
 
@@ -116,7 +118,18 @@ public struct FixtureContent {
         default: .ready(classes: Self.sampleReadout.classes, rows: Self.sampleReadout.rows)
         }
         return CausalContent(
-            feature: feature, featureName: name, mode: state == .causalLive ? .live : .frozen, control: .matched(1648), readout: readout)
+            feature: feature, featureName: name, mode: state == .causalLive ? .live : .frozen, control: .matched(1648), readout: readout,
+            firing: state == .causalInactive ? [] : firing(of: feature), gridSide: analysis.grid.side)
+    }
+
+    /// Where `feature` fires on the fixture frame, per patch 0...1 of its catalog scale.
+    public func firing(of feature: Int) -> [Float] {
+        featureFrame.firing(of: feature, scale: Float(catalog.features[feature].scale))
+    }
+
+    /// The Spotlight callout of `feature` on the fixture frame.
+    public func callout(for feature: Int) -> SpotlightCallout? {
+        SpotlightCallout(spotlight: spotlight(for: feature), label: catalog.features[feature].displayName(isInterim: catalog.interim))
     }
 
     /// The exact Spotlight of `feature` on the fixture frame.

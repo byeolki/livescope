@@ -49,6 +49,8 @@ public struct LiveScreenContent {
     public var rail: [RailItem?]
     /// The feature drawn in Spotlight mode; nil draws the Map (01 F2).
     public var spotlightFeature: Int?
+    /// The Spotlight feature's name and value pinned to its strongest patch.
+    public var callout: SpotlightCallout?
     public var samplePhotos: [CGImage] = []
     public var selectedSample = 0
     /// Set while the frame is frozen on a tapped patch (S1 `frozen` with S2 open).
@@ -59,7 +61,7 @@ public struct LiveScreenContent {
     public var gridSide = PatchGrid(inputSize: 224).side
     /// The Matryoshka level shown by the level control.
     public var level: MatryoshkaLevel = .fine
-    /// Debug builds: SC7/SC8 counters under the HUD.
+    /// Debug builds with the counters setting on: SC7/SC8 counters as the HUD's second line.
     public var counters: StabilityCounters?
     /// S1 `thermalReduced` / `thermalPaused` line over the camera.
     public var thermalNotice: ThermalNotice?

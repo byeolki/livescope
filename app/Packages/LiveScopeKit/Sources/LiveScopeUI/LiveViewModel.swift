@@ -129,6 +129,7 @@ public final class LiveViewModel {
         settings = next
         if let data = try? JSONEncoder().encode(next) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
         if !next.showsHUD { content.statistics = nil }
+        if !next.showsStabilityCounters { content.counters = nil }
         if next.showsUnlabelled != previous.showsUnlabelled || next.isStabilisationOff != previous.isStabilisationOff, let models {
             presenter = makePresenter(models)
             if let inspection = content.inspection { inspect(inspection.patch) }
@@ -253,7 +254,11 @@ public final class LiveViewModel {
         let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: settings.showsUnlabelled)
         content.inspection = Inspection(
             patch: patch, gridSide: content.gridSide, level: level,
-            rows: rows.map { Inspection.Row(row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
+            rows: rows.map {
+                Inspection.Row(
+                    row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow),
+                    firing: firing(of: $0.feature) ?? [])
+            },
             isSample: content.phase == .sampleMode)
     }
 
@@ -262,7 +267,7 @@ public final class LiveViewModel {
         Task { await engine?.setFrozen(false) }
     }
 
-    /// A light impact on freeze is the only haptic in the app (01 section 8).
+    /// A light impact on freeze; the level scale's detent is the app's only other haptic (01 section 8).
     private static func freezeFeedback() {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -303,7 +308,8 @@ public final class LiveViewModel {
         content.spotlightFeature = feature
         content.causal = CausalContent(
             feature: feature, featureName: catalog?.features[feature].displayName(isInterim: catalog?.interim ?? false) ?? "Feature #\(feature)",
-            mode: isFrozen ? .frozen : .live, control: .randomDirection, readout: .computing)
+            mode: isFrozen ? .frozen : .live, control: .randomDirection, readout: .computing,
+            firing: firing(of: feature) ?? [], gridSide: content.gridSide)
         causalDisplay = ReadoutDisplay()
         redrawOverlay()
         if isFrozen { Task { await frozenReadout() } } else { Task { await engine?.setFrozen(false) } }
@@ -394,6 +400,7 @@ public final class LiveViewModel {
         guard var causal = content.causal else { return }
         causal.readout = readout
         causal.control = control
+        causal.firing = firing(of: causal.feature) ?? causal.firing
         if content.causal != causal { content.causal = causal }
     }
 
@@ -442,6 +449,7 @@ public final class LiveViewModel {
     private func redrawOverlay(crossFade: Bool = true) {
         guard let analysis = latestAnalysis, let frame = latestFrame, let presenter, let models else { return }
         let overlay = presenter.overlay(side: models.contract.grid.side, spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        updateCallout(overlay.spotlight)
         let next = FrameContent(
             pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map,
             overlayStrength: Float(settings.overlayStrength))
@@ -451,6 +459,27 @@ public final class LiveViewModel {
             renderer?.render(next)
         }
     }
+
+    /// Pins the Spotlight callout to the feature's strongest patch; the value is rounded to what it shows, so a
+    /// live feed only redraws the screen when the callout visibly changes.
+    private func updateCallout(_ spotlight: SpotlightOverlay?) {
+        let label = spotlight.flatMap { catalog?.features[$0.feature].displayName(isInterim: catalog?.interim ?? false) } ?? ""
+        let next = SpotlightCallout(spotlight: spotlight, label: label).map {
+            SpotlightCallout(patch: $0.patch, label: $0.label, value: ($0.value * 100).rounded() / 100)
+        }
+        if content.callout != next { content.callout = next }
+    }
+
+    /// Where `feature` fires on the latest frame, per patch 0...1 of its catalog scale (the mini-maps of S2-S5).
+    public func firing(of feature: Int) -> [Float]? {
+        guard let analysis = latestAnalysis, let catalog, catalog.features.indices.contains(feature) else { return nil }
+        let scale = Float(catalog.features[feature].scale)
+        guard scale > 0 else { return nil }
+        return analysis.frame.firing(of: feature, scale: scale)
+    }
+
+    /// The patch grid side of the loaded model.
+    public var gridSide: Int { content.gridSide }
 
     private static var isReduceMotionEnabled: Bool {
         #if os(iOS)
@@ -527,6 +556,7 @@ public final class LiveViewModel {
         let overlay = presenter.update(
             frame: analysis.frame, side: models.contract.grid.side, at: output.frame.timestamp,
             spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        updateCallout(overlay.spotlight)
         renderer?.render(FrameContent(
             pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay,
             spotlight: overlay.spotlight, map: overlay.map, overlayStrength: Float(settings.overlayStrength)))
@@ -577,7 +607,7 @@ public final class LiveViewModel {
         let items = presenter.railItems()
         if content.rail != items { content.rail = items }
         updateNothingStandsOut(isRailEmpty: items.allSatisfy { $0 == nil }, at: now)
-        if configuration.showsDebugCounters {
+        if configuration.showsDebugCounters, settings.showsStabilityCounters {
             content.counters = StabilityCounters(
                 meanRawJaccard: presenter.stabilizer.meanRawJaccard, recentRailChanges: presenter.stabilizer.recentRailChanges)
         }

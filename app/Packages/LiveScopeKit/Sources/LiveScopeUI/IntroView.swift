@@ -2,7 +2,7 @@ import CoreGraphics
 import SwiftUI
 
 /// S0 Intro (01 section 7): wordmark, one sentence, a still of the overlay, "Start microscope" and a quiet
-/// "Try sample photos". No permission prompt before Start is pressed.
+/// "Try sample photos". No permission prompt before Start is pressed. Always dark, like the capture screen.
 public struct IntroView: View {
     public static let sentence = "See the features a vision model uses, live, on your phone."
 
@@ -10,7 +10,6 @@ public struct IntroView: View {
     var onStart: () -> Void = {}
     var onTrySamples: () -> Void = {}
     var insets = EdgeInsets()
-    @Environment(\.colorScheme) private var scheme
 
     public init(still: CGImage?, onStart: @escaping () -> Void = {}, onTrySamples: @escaping () -> Void = {}, insets: EdgeInsets = EdgeInsets()) {
         self.still = still
@@ -34,37 +33,27 @@ public struct IntroView: View {
                 if let still {
                     Image(decorative: still, scale: 1).resizable().aspectRatio(1, contentMode: .fit)
                 } else {
-                    RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous).fill(Palette.raised.resolve(scheme))
-                        .aspectRatio(1, contentMode: .fit)
+                    Rectangle().fill(Palette.raised.dark).aspectRatio(1, contentMode: .fit)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sheet, style: .continuous))
-            .accessibilityLabel("A photo with the feature overlay: coloured regions show where different features are active")
+            .overlay {
+                CornerBrackets(inset: Tokens.Instrument.bracketInset, length: Tokens.Instrument.bracketLength)
+                    .stroke(Palette.instrumentMark, style: StrokeStyle(lineWidth: Tokens.Instrument.bracketWidth, lineCap: .square))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("A photo with the feature overlay: coloured dots show where different features are active")
             Spacer(minLength: Tokens.Space.m)
             HStack(spacing: Tokens.Space.s) {
-                Button("Try sample photos", action: onTrySamples)
-                    .font(Tokens.TypeScale.headline)
-                    .foreground(Palette.accent)
-                    .frame(minHeight: Tokens.Control.minimumTapTarget)
-                    .buttonStyle(.plain)
+                QuietButton(title: "Try sample photos", action: onTrySamples)
                 Spacer(minLength: 0)
-                Button(action: onStart) {
-                    Text("Start microscope")
-                        .font(Tokens.TypeScale.headline)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foreground(Palette.onAccent)
-                        .padding(.horizontal, Tokens.Space.l)
-                        .frame(minHeight: Tokens.Control.minimumTapTarget)
-                        .background(Capsule().fill(Palette.accent.resolve(scheme)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                PrimaryButton(title: "Start microscope", action: onStart)
             }
             .padding(.bottom, insets.bottom + Tokens.Space.m)
         }
         .padding(.horizontal, Tokens.Space.l)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Palette.page.resolve(scheme))
+        .background(Palette.page.dark)
+        // S0 opens onto the always-dark capture screen, so it shares its appearance.
+        .environment(\.colorScheme, .dark)
     }
 }

@@ -39,8 +39,10 @@ struct InspectorSnapshotTests {
         let withoutRows = Inspection(patch: withRows.patch, gridSide: withRows.gridSide, level: .fine, rows: [], isSample: false)
         let full = try Snapshot.render(InspectorPanel(inspection: withRows), size: Self.size, scheme: .light, scale: 1)
         let empty = try Snapshot.render(InspectorPanel(inspection: withoutRows), size: Self.size, scheme: .light, scale: 1)
-        // Each row is 44 pt tall across most of the width; even one row changes well over 5% of the panel.
-        #expect(Snapshot.share(of: full, differingFrom: empty) > 0.05)
+        // Instrument rows are text, crops, a mini-map and hairlines on the panel, not filled cards; the fixture's two
+        // rows change about 4.8% of the panel, an undrawn row list none.
+        let share = Snapshot.share(of: full, differingFrom: empty)
+        #expect(share > 0.02, "rows changed \(share * 100)% of the panel")
     }
 
     @Test func `the empty fixture shows the Try Fine copy at Mid`() throws {

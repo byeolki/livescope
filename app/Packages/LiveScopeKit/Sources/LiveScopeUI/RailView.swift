@@ -22,7 +22,7 @@ public struct RailItem: Equatable, Identifiable {
     }
 }
 
-/// The 5-slot feature rail (01 F2): slot position carries the Map colour while its feature stays.
+/// The 5-slot feature rail (01 F2) as readout strips: slot position carries the Map colour while its feature stays.
 public struct RailView: View {
     let slots: [RailItem?]
     let spotlightFeature: Int?
@@ -36,24 +36,26 @@ public struct RailView: View {
         self.onOpenDetail = onOpenDetail
     }
 
-    /// The label as the chip shows it: at most 28 characters, ending in an ellipsis when cut (01 section 8).
+    /// The label as the strip shows it: at most 28 characters, ending in an ellipsis when cut (01 section 8).
     public static func displayedLabel(_ name: String) -> String { RailChip.truncated(name) }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public var body: some View {
-        HStack(spacing: Tokens.Space.xs) {
+        VStack(spacing: 0) {
             ForEach(Array(slots.enumerated()), id: \.offset) { slot, item in
                 ZStack {
-                    EmptyRailSlot()
                     if let item {
-                        RailChip(item: item, hue: Tokens.mapPalette[slot % Tokens.mapPalette.count], isSelected: item.feature == spotlightFeature)
+                        RailChip(item: item, slot: slot, hue: Tokens.mapPalette[slot % Tokens.mapPalette.count], isSelected: item.feature == spotlightFeature)
                             .id(item.feature)
                             .transition(chipTransition)
                             .onTapGesture { onSelect(item.feature) }
                             .onLongPressGesture { onOpenDetail(item.feature) }
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction(named: "Show details") { onOpenDetail(item.feature) }
+                    } else {
+                        EmptyRailSlot(slot: slot)
+                            .transition(.opacity)
                     }
                 }
             }
@@ -61,41 +63,43 @@ public struct RailView: View {
         .animation(LevelMotion.chipAnimation(reduceMotion: reduceMotion), value: slots.map { $0?.feature })
     }
 
-    /// A chip grows into its own slot from just below full size, origin toward the level control at the top
-    /// (01 F4); under Reduce Motion only its opacity changes.
+    /// A strip slides in from just above its slot, toward the level control at the top (01 F4); under Reduce
+    /// Motion only its opacity changes.
     private var chipTransition: AnyTransition {
-        reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .top).combined(with: .opacity)
+        reduceMotion ? .opacity : .offset(y: -6).combined(with: .opacity)
     }
 }
 
-/// A rail chip: crop, label, live strength bar in the slot's Map colour; the Spotlight chip adds a border, so
-/// colour is never the only cue (01 section 8).
+/// A readout strip: slot index, crop, label, the value in mono, and a thin meter in the slot's Map colour. The
+/// Spotlight strip shows its index in the accent with an underline, so colour is never the only cue (01 section 8).
 struct RailChip: View {
     let item: RailItem
+    let slot: Int
     let hue: Color
     var isSelected = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+        HStack(spacing: Tokens.Space.s) {
+            SlotIndex(slot: slot, isSelected: isSelected)
             CatalogThumbnail(image: item.thumbnail, side: Tokens.Rail.thumbnail, fallbackTint: hue)
-            Text(Self.truncated(item.name))
-                .font(Tokens.TypeScale.caption)
-                .lineLimit(Tokens.Rail.labelLines)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: true)
-                .foreground(Palette.primaryText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Spacer(minLength: 0)
-            StrengthBar(value: item.strength, fill: hue)
+            VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.xs) {
+                    Text(Self.truncated(item.name))
+                        .font(Tokens.TypeScale.label)
+                        .lineLimit(Tokens.Rail.labelLines)
+                        .truncationMode(.tail)
+                        .foreground(Palette.primaryText)
+                    Spacer(minLength: 0)
+                    Text(String(format: "%.2f", item.strength))
+                        .font(Tokens.TypeScale.numeric)
+                        .foreground(Palette.secondaryText)
+                }
+                MeterLine(value: item.strength, fill: hue)
+            }
         }
-        .padding(Tokens.Space.xs)
-        .frame(height: Tokens.Rail.chipHeight)
-        .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(Palette.raised.resolve(scheme)))
-        .overlay(
-            RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
-                .strokeBorder(isSelected ? hue : .clear, lineWidth: Tokens.Rail.selectedBorder))
-        .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous))
+        .frame(minHeight: Tokens.Rail.chipHeight)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.accessibilityText(for: item))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -112,31 +116,54 @@ struct RailChip: View {
     }
 }
 
-/// An empty slot keeps the rail's height and rhythm without a grey placeholder.
-struct EmptyRailSlot: View {
+/// "01"-"05" in mono; the selected slot's index is the accent, underlined.
+struct SlotIndex: View {
+    let slot: Int
+    var isSelected = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous)
-            .strokeBorder(Palette.hairline.resolve(scheme), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            .frame(height: Tokens.Rail.chipHeight)
+        Text(String(format: "%02d", slot + 1))
+            .font(Tokens.TypeScale.numeric)
+            .foregroundStyle(color)
+            // Never squeezed: a narrow proposal would otherwise drop the index in a crowded row.
+            .fixedSize()
+            .padding(.bottom, 3)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(isSelected ? Palette.accent.resolve(scheme) : .clear).frame(height: Tokens.Rail.selectedBorder)
+            }
             .accessibilityHidden(true)
+    }
+
+    private var color: Color {
+        (isSelected ? Palette.accent : Palette.secondaryText).resolve(scheme)
     }
 }
 
-struct StrengthBar: View {
-    let value: Double
-    let fill: Color
+/// An empty slot keeps the rail's height and rhythm: its index and a dashed hairline where the meter would be.
+struct EmptyRailSlot: View {
+    let slot: Int
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.hairline.resolve(scheme))
-                Capsule().fill(fill).frame(width: proxy.size.width * value)
-            }
+        HStack(spacing: Tokens.Space.s) {
+            SlotIndex(slot: slot)
+            Line()
+                .stroke(Palette.hairline.resolve(scheme), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                .frame(height: 1)
         }
-        .frame(height: Tokens.Rail.strengthBar)
+        .frame(minHeight: Tokens.Rail.chipHeight)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A horizontal line through the middle of its frame.
+nonisolated struct Line: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }
 
@@ -161,5 +188,6 @@ struct CatalogThumbnail: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous).strokeBorder(Palette.thumbnailEdge, lineWidth: 0.5))
     }
 }

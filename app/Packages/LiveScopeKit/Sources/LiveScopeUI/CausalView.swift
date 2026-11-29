@@ -32,13 +32,21 @@ public struct CausalContent: Equatable {
     public var mode: Mode
     public var control: ControlChoice
     public var readout: Readout
+    /// Where the feature fires on the frame, per patch 0...1, for the panel's mini-map; empty hides it.
+    public var firing: [Float]
+    public var gridSide: Int
 
-    public init(feature: Int, featureName: String, mode: Mode, control: ControlChoice, readout: Readout) {
+    public init(
+        feature: Int, featureName: String, mode: Mode, control: ControlChoice, readout: Readout, firing: [Float] = [],
+        gridSide: Int = PatchGrid(inputSize: 224).side
+    ) {
         self.feature = feature
         self.featureName = featureName
         self.mode = mode
         self.control = control
         self.readout = readout
+        self.firing = firing
+        self.gridSide = gridSide
     }
 
     /// The S5 state this content renders.
@@ -64,7 +72,8 @@ public struct CausalContent: Equatable {
     public static let inactiveCropLimit = 4
 }
 
-/// S5 bottom panel: the three readout rows, or the inactive / error message.
+/// S5 bottom panel: the ablated feature with where it fires, then the three readout rows with before/after bars,
+/// or the inactive / error message.
 public struct CausalPanel: View {
     let content: CausalContent
     @Environment(\.colorScheme) private var scheme
@@ -75,15 +84,16 @@ public struct CausalPanel: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s) {
+            featureHeader
             switch content.readout {
             case .computing:
-                ReadoutRow(title: "Model sees", classes: [], values: [], baseline: nil, emphasis: .primary)
-                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], baseline: nil, emphasis: .primary)
-                ReadoutRow(title: content.controlTitle, classes: [], values: [], baseline: nil, emphasis: .quiet)
+                ReadoutRow(title: "Model sees", classes: [], values: [], before: nil, emphasis: .primary)
+                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], before: nil, emphasis: .primary)
+                ReadoutRow(title: content.controlTitle, classes: [], values: [], before: nil, emphasis: .quiet)
             case .ready(let classes, let rows):
-                ReadoutRow(title: "Model sees", classes: classes, values: rows[0], baseline: nil, emphasis: .primary)
-                ReadoutRow(title: "Without \(content.featureName)", classes: classes, values: rows[1], baseline: rows[0].first, emphasis: .primary)
-                ReadoutRow(title: content.controlTitle, classes: classes, values: rows[2], baseline: rows[0].first, emphasis: .quiet)
+                ReadoutRow(title: "Model sees", classes: classes, values: rows[0], before: nil, emphasis: .primary)
+                ReadoutRow(title: "Without \(content.featureName)", classes: classes, values: rows[1], before: rows[0], emphasis: .primary)
+                ReadoutRow(title: content.controlTitle, classes: classes, values: rows[2], before: rows[0], emphasis: .quiet)
             case .inactive(let crops):
                 Text(CausalContent.inactiveText)
                     .font(Tokens.TypeScale.label).foreground(Palette.secondaryText)
@@ -105,33 +115,58 @@ public struct CausalPanel: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private var featureHeader: some View {
+        HStack(spacing: Tokens.Space.s) {
+            if !content.firing.isEmpty {
+                DotMiniMap(values: content.firing, side: content.gridSide, size: Tokens.Instrument.miniMapLarge, tint: Palette.accent.resolve(scheme))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                SectionHeader(title: content.mode == .frozen ? "Ablation · frozen" : "Ablation · live")
+                Text(content.featureName).font(Tokens.TypeScale.headline).foreground(Palette.primaryText).lineLimit(1)
+                Text(controlText.uppercased())
+                    .font(Tokens.TypeScale.numeric).tracking(Tokens.TypeScale.monoTracking).foreground(Palette.secondaryText)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var controlText: String {
+        switch content.control {
+        case .matched(let control): "#\(content.feature) · control #\(control)"
+        case .randomDirection: "#\(content.feature) · random control"
+        }
+    }
 }
 
-/// One readout row: a title, then the original's top classes with probability bars and, below the original, the
-/// change in the top class's probability.
+/// One readout row: a mono header with the top class's change (the accent on the feature's row), then the
+/// original's top classes. Rows after the original draw the original as a thin "before" line over the new bar.
 struct ReadoutRow: View {
     enum Emphasis { case primary, quiet }
 
     let title: String
     let classes: [String]
     let values: [Float]
-    /// The original's top-class probability; nil on the original row itself.
-    let baseline: Float?
+    /// The original's probabilities; nil on the original row itself.
+    let before: [Float]?
     let emphasis: Emphasis
     @Environment(\.colorScheme) private var scheme
 
     static let classCount = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.xxs + 2) {
+        VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
             HStack(alignment: .firstTextBaseline) {
-                Text(title).font(Tokens.TypeScale.label).foreground(emphasis == .primary ? Palette.primaryText : Palette.secondaryText)
+                Text(title.uppercased())
+                    .font(Tokens.TypeScale.groupHeader)
+                    .tracking(Tokens.TypeScale.monoTracking)
+                    .foreground(emphasis == .primary ? Palette.primaryText : Palette.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: Tokens.Space.xs)
-                if let baseline, let top = values.first {
-                    Text(Self.changeText(top - baseline))
+                if let baseline = before?.first, let top = values.first {
+                    Text("Δ " + Self.changeText(top - baseline))
                         .font(Tokens.TypeScale.numeric)
-                        .foreground(emphasis == .primary ? Palette.primaryText : Palette.secondaryText)
+                        .foreground(emphasis == .primary ? Palette.accent : Palette.secondaryText)
                         .accessibilityLabel("top class change \(Self.changeText(top - baseline))")
                 }
             }
@@ -142,20 +177,24 @@ struct ReadoutRow: View {
                         .foreground(Palette.secondaryText)
                         .lineLimit(1)
                         .frame(width: 118, alignment: .leading)
-                    StrengthBar(value: index < values.count ? Double(values[index]) : 0, fill: barColor)
+                    VStack(spacing: 2) {
+                        if let before {
+                            MeterLine(value: index < before.count ? Double(before[index]) : 0, fill: Palette.secondaryText.resolve(scheme).opacity(0.6), height: 1)
+                        }
+                        MeterLine(value: index < values.count ? Double(values[index]) : 0, fill: barColor, height: 3)
+                    }
                     Text(index < values.count ? String(format: "%.2f", values[index]) : "")
                         .font(Tokens.TypeScale.numeric)
-                        .foreground(Palette.secondaryText)
+                        .foreground(Palette.primaryText)
                         .frame(width: 32, alignment: .trailing)
                 }
             }
         }
-        .opacity(emphasis == .quiet ? 0.85 : 1)
         .accessibilityElement(children: .combine)
     }
 
     private var barColor: Color {
-        emphasis == .primary ? Palette.accent.resolve(scheme) : Palette.secondaryText.resolve(scheme)
+        (emphasis == .primary ? Palette.primaryText : Palette.secondaryText).resolve(scheme)
     }
 
     static func changeText(_ delta: Float) -> String {
@@ -163,7 +202,7 @@ struct ReadoutRow: View {
     }
 }
 
-/// S5 top bar over the camera: back, the feature chip with Change, and Go live / Freeze.
+/// S5 top bar over the camera: back, the feature chip with Change, and Go live / Freeze, on dark glass.
 struct CausalTopBar: View {
     let content: CausalContent
     var onBack: () -> Void
@@ -174,39 +213,32 @@ struct CausalTopBar: View {
         HStack(spacing: Tokens.Space.xs) {
             Button(action: onBack) {
                 Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.overCameraText)
-                    .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
-                    .background(Capsule().fill(Palette.overCamera))
-                    .contentShape(Capsule())
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(Palette.glassText)
+                    .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.minimumTapTarget)
+                    .glassPanel()
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             Button(action: onChange) {
-                HStack(spacing: Tokens.Space.xxs + 2) {
-                    Text(content.featureName).lineLimit(1)
-                    Text("Change").foregroundStyle(Palette.overCameraSecondaryText)
+                HStack(spacing: Tokens.Space.xs) {
+                    Text(content.featureName).lineLimit(1).foregroundStyle(Palette.glassText)
+                    Text("CHANGE").font(Tokens.TypeScale.groupHeader).tracking(Tokens.TypeScale.monoTracking)
+                        .foregroundStyle(Palette.glassSecondaryText)
                 }
                 .font(Tokens.TypeScale.label)
-                .foregroundStyle(Palette.overCameraText)
                 .padding(.horizontal, Tokens.Space.s)
-                .frame(height: Tokens.Control.capsuleHeight)
-                .background(Capsule().fill(Palette.overCamera))
-                .contentShape(Capsule())
+                .frame(height: Tokens.Control.minimumTapTarget)
+                .glassPanel()
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Feature \(content.featureName). Change feature")
             Spacer(minLength: 0)
-            Button(action: onToggleMode) {
-                Label(content.mode == .frozen ? "Go live" : "Freeze", systemImage: content.mode == .frozen ? "play.fill" : "pause.fill")
-                    .font(Tokens.TypeScale.label)
-                    .foregroundStyle(Color.black)
-                    .padding(.horizontal, Tokens.Space.s)
-                    .frame(height: Tokens.Control.capsuleHeight)
-                    .background(Capsule().fill(Color.white))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
+            PrimaryButton(
+                title: content.mode == .frozen ? "Go live" : "Freeze", systemImage: content.mode == .frozen ? "play.fill" : "pause.fill",
+                action: onToggleMode)
         }
     }
 }

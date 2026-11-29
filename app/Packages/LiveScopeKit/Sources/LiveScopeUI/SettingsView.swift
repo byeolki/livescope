@@ -97,10 +97,11 @@ public struct SettingsView: View {
                 ToggleChip(title: "Show unlabelled features", isOn: settings.showsUnlabelled) { update { $0.showsUnlabelled.toggle() } }
                 if isDebugBuild {
                     ToggleChip(title: "Stabilisation off (debug)", isOn: settings.isStabilisationOff) { update { $0.isStabilisationOff.toggle() } }
+                    ToggleChip(title: "Stability counters in the HUD (debug)", isOn: settings.showsStabilityCounters) {
+                        update { $0.showsStabilityCounters.toggle() }
+                    }
                 }
-                Button("Show intro again", action: onShowIntro)
-                    .font(Tokens.TypeScale.label).foreground(Palette.accent)
-                    .frame(minHeight: Tokens.Control.minimumTapTarget).buttonStyle(.plain)
+                QuietButton(title: "Show intro again", action: onShowIntro)
             }
             AboutSection(about: about, onShowPhotoCredits: onShowPhotoCredits)
         }
@@ -154,13 +155,12 @@ public struct AboutSection: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s) {
-            Text("About").font(Tokens.TypeScale.headline).foreground(Palette.primaryText).accessibilityAddTraits(.isHeader)
+            SectionHeader(title: "About")
             PipelineDiagram()
             ForEach(Self.paragraphs, id: \.self) { paragraph in
                 Text(paragraph).font(Tokens.TypeScale.label).foreground(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Credits").font(Tokens.TypeScale.headline).foreground(Palette.primaryText).padding(.top, Tokens.Space.xs)
-                .accessibilityAddTraits(.isHeader)
+            SectionHeader(title: "Credits").padding(.top, Tokens.Space.xs)
             ForEach(Self.credits(layer: about?.layer), id: \.title) { credit in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(credit.title).font(Tokens.TypeScale.label).foreground(Palette.primaryText)
@@ -170,7 +170,7 @@ public struct AboutSection: View {
             }
             Button(action: onShowPhotoCredits) {
                 HStack {
-                    Text("Photo credits\(about.map { " (\($0.photoCreditCount) images)" } ?? "")").font(Tokens.TypeScale.label).foreground(Palette.accent)
+                    Text("Photo credits\(about.map { " (\($0.photoCreditCount) images)" } ?? "")").font(Tokens.TypeScale.label).foreground(Palette.primaryText)
                     Spacer()
                     Image(systemName: "chevron.right").foreground(Palette.secondaryText)
                 }
@@ -233,11 +233,12 @@ struct StrengthSlider: View {
         GeometryReader { proxy in
             let fraction = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.hairline.resolve(scheme)).frame(height: 4)
-                Capsule().fill(Palette.accent.resolve(scheme)).frame(width: proxy.size.width * fraction, height: 4)
-                Circle().fill(Color.white).shadow(color: .black.opacity(0.2), radius: 2, y: 1)
-                    .frame(width: 24, height: 24)
-                    .offset(x: (proxy.size.width - 24) * fraction)
+                Rectangle().fill(Palette.hairline.resolve(scheme)).frame(height: 2)
+                Rectangle().fill(Palette.primaryText.resolve(scheme)).frame(width: proxy.size.width * fraction, height: 2)
+                // The thumb is an index line in the accent, like the level scale's.
+                RoundedRectangle(cornerRadius: 1).fill(Palette.accent.resolve(scheme))
+                    .frame(width: 3, height: 22)
+                    .offset(x: (proxy.size.width - 3) * fraction)
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())

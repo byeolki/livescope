@@ -11,10 +11,16 @@ public struct FeatureDetail: Equatable {
     public let isLabelShown: Bool
     public let isDense: Bool
     public let frequencyText: String
+    /// Share of catalog patches it fires in, as the stat prints it ("6%", "<1%").
+    public let frequencyPercent: String
     public let strengthText: String
     public let crops: [CGImage]
+    /// Where the feature fires on the current frame, per patch 0...1; empty when there is no frame or it is not
+    /// active there.
+    public let firing: [Float]
+    public let gridSide: Int
 
-    public init(feature: Int, catalog: FeatureCatalog, images: CatalogImages) {
+    public init(feature: Int, catalog: FeatureCatalog, images: CatalogImages, firing: [Float] = [], gridSide: Int = PatchGrid(inputSize: 224).side) {
         let entry = catalog.features[feature]
         self.feature = feature
         isLabelShown = entry.labelShown && !catalog.interim
@@ -23,8 +29,11 @@ public struct FeatureDetail: Equatable {
         confidence = catalog.interim ? nil : FeatureDetailCopy.confidence(for: entry)
         isDense = entry.dense
         frequencyText = FeatureBrowser.frequencyText(entry.frequency)
+        frequencyPercent = entry.frequency < 0.01 ? "<1%" : "\(Int((entry.frequency * 100).rounded()))%"
         strengthText = FeatureDetailCopy.strengthText(scale: entry.scale)
         crops = images.thumbnails(feature: feature, limit: FeatureDetailCopy.cropLimit(for: entry, catalog: catalog))
+        self.firing = firing.contains { $0 > 0 } ? firing : []
+        self.gridSide = gridSide
     }
 
     /// The S4 state this detail renders.
@@ -34,7 +43,7 @@ public struct FeatureDetail: Equatable {
     }
 
     public static func == (lhs: FeatureDetail, rhs: FeatureDetail) -> Bool {
-        lhs.feature == rhs.feature && lhs.title == rhs.title && lhs.crops.count == rhs.crops.count
+        lhs.feature == rhs.feature && lhs.title == rhs.title && lhs.crops.count == rhs.crops.count && lhs.firing == rhs.firing
     }
 }
 
@@ -66,22 +75,9 @@ public struct FeatureDetailView: View {
                 ScrollView { bodyContent }
             }
             HStack {
-                Button("Ablate", action: onAblate)
-                    .font(Tokens.TypeScale.headline)
-                    .foreground(Palette.accent)
-                    .frame(minHeight: Tokens.Control.minimumTapTarget)
-                    .buttonStyle(.plain)
+                QuietButton(title: "Ablate", action: onAblate)
                 Spacer()
-                Button(action: onFindInCamera) {
-                    Label("Find in camera", systemImage: "scope")
-                        .font(Tokens.TypeScale.headline)
-                        .foreground(Palette.onAccent)
-                        .padding(.horizontal, Tokens.Space.l)
-                        .frame(minHeight: Tokens.Control.minimumTapTarget)
-                        .background(Capsule().fill(Palette.accent.resolve(scheme)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
+                PrimaryButton(title: "Find in camera", systemImage: "scope", action: onFindInCamera)
             }
             .padding(.vertical, Tokens.Space.m)
         }
@@ -93,10 +89,10 @@ public struct FeatureDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+            SectionHeader(title: "\(detail.level.title) · \(detail.level.dictionarySize) · #\(detail.feature)")
             Text(detail.title).font(Tokens.TypeScale.title).foreground(detail.isLabelShown ? Palette.primaryText : Palette.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("\(detail.level.title) · Feature #\(detail.feature)").font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
             if let confidence = detail.confidence {
                 Text(confidence).font(Tokens.TypeScale.label).foreground(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
@@ -106,22 +102,35 @@ public struct FeatureDetailView: View {
     private var bodyContent: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.m) {
             if detail.isDense {
-                Label(FeatureDetailCopy.denseNote, systemImage: "circle.grid.3x3.fill")
+                Label(FeatureDetailCopy.denseNote, systemImage: "circle.grid.3x3")
                     .font(Tokens.TypeScale.label)
                     .foreground(Palette.secondaryText)
                     .padding(Tokens.Space.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.raised.resolve(scheme)))
             }
+            if !detail.firing.isEmpty {
+                HStack(spacing: Tokens.Space.s) {
+                    DotMiniMap(values: detail.firing, side: detail.gridSide, size: Tokens.Instrument.miniMapLarge, tint: Palette.primaryText.resolve(scheme))
+                    VStack(alignment: .leading, spacing: 2) {
+                        SectionHeader(title: "In this frame")
+                        Text("Fires in \(detail.firing.filter { $0 > 0 }.count) of \(detail.firing.count) patches")
+                            .font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+            SectionHeader(title: "Examples")
             cropGrid
             if !detail.isLabelShown {
                 Text(detail.crops.isEmpty ? FeatureDetailCopy.noExamplesNote : FeatureDetailCopy.unlabelledExamplesNote)
                     .font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
-                stat("Fires", detail.frequencyText)
-                stat("Typical strength", "\(detail.strengthText) (99th percentile activation)")
+            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                SectionHeader(title: "Catalog")
+                stat("Share of patches it fires in", detail.frequencyPercent)
+                stat("Typical strength (99th percentile)", detail.strengthText)
             }
         }
         .padding(.top, Tokens.Space.m)
@@ -133,7 +142,8 @@ public struct FeatureDetailView: View {
             ForEach(Array(detail.crops.enumerated()), id: \.offset) { _, crop in
                 Image(decorative: crop, scale: 1).resizable().interpolation(.medium)
                     .aspectRatio(1, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous).strokeBorder(Palette.thumbnailEdge, lineWidth: 0.5))
             }
         }
         .accessibilityLabel("\(detail.crops.count) example crops")
@@ -143,7 +153,7 @@ public struct FeatureDetailView: View {
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(Tokens.TypeScale.label).foreground(Palette.secondaryText)
             Spacer()
-            Text(value).font(Tokens.TypeScale.label).foreground(Palette.primaryText).multilineTextAlignment(.trailing)
+            Text(value).font(Tokens.TypeScale.numeric).foreground(Palette.primaryText).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }

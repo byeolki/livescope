@@ -44,7 +44,8 @@ public struct RootView: View {
         case .detail(let feature):
             if let catalog = model.catalog, let images = model.catalogImages {
                 FeatureDetailView(
-                    detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
+                    detail: FeatureDetail(
+                        feature: feature, catalog: catalog, images: images, firing: model.firing(of: feature) ?? [], gridSide: model.gridSide),
                     onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) }, onClose: { model.sheet = nil })
             }
         case .settings:
@@ -89,7 +90,9 @@ private struct BrowserSheet: View {
                 .navigationDestination(for: Int.self) { feature in
                     if let catalog = model.catalog, let images = model.catalogImages {
                         FeatureDetailView(
-                            detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
+                            detail: FeatureDetail(
+                                feature: feature, catalog: catalog, images: images, firing: model.firing(of: feature) ?? [],
+                                gridSide: model.gridSide),
                             onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) },
                             onClose: { model.sheet = nil })
                     }

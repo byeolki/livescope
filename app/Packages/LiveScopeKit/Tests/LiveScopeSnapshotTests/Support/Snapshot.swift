@@ -24,7 +24,7 @@ nonisolated enum Snapshot {
     static let fixturesDirectory = appDirectory.appending(path: "Fixtures")
     static let shotsDirectory = appDirectory.appending(path: "../docs/plans/livescope-w1-app.shots").standardizedFileURL
     /// Review stills of the plan in progress; earlier plans' folders stay as their reports describe them.
-    static let currentShotsDirectory = appDirectory.appending(path: "../docs/plans/livescope-w3-app.shots").standardizedFileURL
+    static let currentShotsDirectory = appDirectory.appending(path: "../docs/plans/livescope-visual-v2.shots").standardizedFileURL
 
     static var isRecording: Bool { ProcessInfo.processInfo.environment["LIVESCOPE_RECORD_SNAPSHOTS"] == "1" }
     static var isWritingShots: Bool { ProcessInfo.processInfo.environment["LIVESCOPE_WRITE_SHOTS"] == "1" }

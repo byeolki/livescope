@@ -7,7 +7,7 @@ import Testing
 /// w2-app T3 acceptance: the rail with 0, 3 and 5 features and long labels, light and dark.
 @MainActor
 struct RailSnapshotTests {
-    static let size = CGSize(width: 402, height: Tokens.Rail.chipHeight + 2 * Tokens.Space.s)
+    static let size = CGSize(width: 402, height: Tokens.Rail.chipHeight * CGFloat(Tokens.Rail.chipCount) + 2 * Tokens.Space.s)
 
     enum Case: String, CaseIterable {
         case empty = "Rail-0"

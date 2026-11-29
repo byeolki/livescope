@@ -8,13 +8,18 @@ public struct Inspection: Equatable {
         public var id: Int { row.feature }
         public let row: InspectorRow
         public let crops: [CGImage]
+        /// Where the feature fires on this frame, per patch 0...1, for the row's mini-map; empty hides it.
+        public let firing: [Float]
 
-        public init(row: InspectorRow, crops: [CGImage]) {
+        public init(row: InspectorRow, crops: [CGImage], firing: [Float] = []) {
             self.row = row
             self.crops = crops
+            self.firing = firing
         }
 
-        public static func == (lhs: Row, rhs: Row) -> Bool { lhs.row == rhs.row && lhs.crops.count == rhs.crops.count }
+        public static func == (lhs: Row, rhs: Row) -> Bool {
+            lhs.row == rhs.row && lhs.crops.count == rhs.crops.count && lhs.firing == rhs.firing
+        }
     }
 
     public let patch: Int
@@ -42,13 +47,13 @@ public struct Inspection: Equatable {
     public static let cropsPerRow = 2
 }
 
-/// S2 Inspector content: title and its one action (Resume) in one row, then rows grouped by level.
+/// S2 Inspector content on the instrument panel: the patch and its one action (Resume), then readout rows grouped
+/// by level under mono section headers.
 public struct InspectorPanel: View {
     let inspection: Inspection
     var onResume: () -> Void = {}
     var onOpenFeature: (Int) -> Void = { _ in }
     var onAblate: (Int) -> Void = { _ in }
-    @Environment(\.colorScheme) private var scheme
 
     public init(
         inspection: Inspection, onResume: @escaping () -> Void = {}, onOpenFeature: @escaping (Int) -> Void = { _ in },
@@ -62,7 +67,7 @@ public struct InspectorPanel: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s) {
-            Capsule().fill(Palette.hairline.resolve(scheme)).frame(width: 36, height: 5).frame(maxWidth: .infinity)
+            Capsule().fill(Palette.hairline.dark).frame(width: 36, height: 4).frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
             header
             if inspection.rows.isEmpty {
@@ -85,32 +90,28 @@ public struct InspectorPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(
             UnevenRoundedRectangle(topLeadingRadius: Tokens.Radius.sheet, topTrailingRadius: Tokens.Radius.sheet, style: .continuous)
-                .fill(Palette.surface.resolve(scheme))
-                .shadow(color: .black.opacity(0.18), radius: 10, y: -2))
-    }
-
-    private var title: String {
-        "Patch \(inspection.patch / inspection.gridSide + 1)·\(inspection.patch % inspection.gridSide + 1)"
+                .fill(Palette.surface.dark)
+                .stroke(Palette.hairline.dark, lineWidth: Tokens.Instrument.hairline))
+        // Part of the always-dark capture screen, also when shown on its own.
+        .environment(\.colorScheme, .dark)
     }
 
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Tokens.TypeScale.title).foreground(Palette.primaryText)
-                Text(subtitle).font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
+                SectionHeader(title: "Patch")
+                Text("\(inspection.patch / inspection.gridSide + 1)·\(inspection.patch % inspection.gridSide + 1)")
+                    .font(Tokens.TypeScale.numericLarge)
+                    .foreground(Palette.primaryText)
+                Text(subtitle.uppercased())
+                    .font(Tokens.TypeScale.numeric)
+                    .tracking(Tokens.TypeScale.monoTracking)
+                    .foreground(Palette.secondaryText)
             }
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Patch \(inspection.patch / inspection.gridSide + 1)·\(inspection.patch % inspection.gridSide + 1), \(subtitle)")
             Spacer()
-            Button(action: onResume) {
-                Text("Resume")
-                    .font(Tokens.TypeScale.headline)
-                    .foreground(Palette.onAccent)
-                    .padding(.horizontal, Tokens.Space.l)
-                    .frame(minHeight: Tokens.Control.minimumTapTarget)
-                    .background(Capsule().fill(Palette.accent.resolve(scheme)))
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
+            PrimaryButton(title: "Resume", action: onResume)
         }
     }
 
@@ -121,7 +122,7 @@ public struct InspectorPanel: View {
     }
 
     private var rowList: some View {
-        VStack(alignment: .leading, spacing: Tokens.Space.s) { groups }
+        VStack(alignment: .leading, spacing: Tokens.Space.xs) { groups }
             .padding(.bottom, Tokens.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -131,29 +132,23 @@ public struct InspectorPanel: View {
         ForEach(MatryoshkaLevel.allCases, id: \.self) { level in
             let rows = inspection.rows.filter { $0.row.group == level.group }
             if !rows.isEmpty {
-                Text(level.title.uppercased())
-                    .font(Tokens.TypeScale.groupHeader)
-                    .tracking(0.6)
-                    .foreground(Palette.secondaryText)
+                SectionHeader(title: "\(level.title) · \(level.dictionarySize)")
                     .padding(.top, Tokens.Space.xxs)
-                    .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(rows) { row in
-                        InspectorRowView(row: row, onOpen: { onOpenFeature(row.row.feature) }, onAblate: { onAblate(row.row.feature) })
-                        if row.id != rows.last?.id {
-                            Rectangle().fill(Palette.hairline.resolve(scheme)).frame(height: 0.5)
-                        }
+                        InspectorRowView(row: row, gridSide: inspection.gridSide, onOpen: { onOpenFeature(row.row.feature) }, onAblate: { onAblate(row.row.feature) })
+                        HairlineDivider()
                     }
                 }
-                .padding(.horizontal, Tokens.Space.s)
-                .background(RoundedRectangle(cornerRadius: Tokens.Radius.chip, style: .continuous).fill(Palette.raised.resolve(scheme)))
             }
         }
     }
 }
 
+/// One readout row: where the feature fires, its label and meter, the value in mono, two crops, and Ablate.
 struct InspectorRowView: View {
     let row: Inspection.Row
+    let gridSide: Int
     var onOpen: () -> Void
     var onAblate: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
@@ -162,11 +157,7 @@ struct InspectorRowView: View {
         HStack(spacing: Tokens.Space.xs) {
             openButton
             // The row's two actions are sibling buttons: open S4, or ablate on this frozen frame (01 S2).
-            Button("Ablate", action: onAblate)
-                .font(Tokens.TypeScale.label)
-                .foreground(Palette.accent)
-                .frame(minWidth: Tokens.Control.minimumTapTarget, minHeight: Tokens.Control.minimumTapTarget)
-                .buttonStyle(.plain)
+            QuietButton(title: "Ablate", action: onAblate)
                 .accessibilityLabel("Ablate \(row.row.name)")
         }
     }
@@ -174,27 +165,31 @@ struct InspectorRowView: View {
     private var openButton: some View {
         Button(action: onOpen) {
             HStack(spacing: Tokens.Space.s) {
-                ConfidenceDot(isLabelShown: row.row.isLabelShown)
+                if !row.firing.isEmpty {
+                    DotMiniMap(values: row.firing, side: gridSide, tint: Palette.primaryText.resolve(scheme))
+                }
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
-                    Text(row.row.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText).lineLimit(1)
-                    StrengthBar(value: row.row.strength, fill: Palette.primaryText.resolve(scheme).opacity(0.8))
+                    HStack(spacing: Tokens.Space.xxs + 2) {
+                        ConfidenceDot(isLabelShown: row.row.isLabelShown)
+                        Text(row.row.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(String(format: "%.2f", row.row.strength)).font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
+                    }
+                    MeterLine(value: row.row.strength, fill: Palette.primaryText.resolve(scheme))
                 }
                 HStack(spacing: Tokens.Space.xxs) {
                     ForEach(Array(row.crops.prefix(Inspection.cropsPerRow).enumerated()), id: \.offset) { _, crop in
-                        CatalogThumbnail(image: crop, side: 32)
+                        CatalogThumbnail(image: crop, side: Tokens.Rail.thumbnail)
                     }
                 }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foreground(Palette.secondaryText)
             }
-            .frame(minHeight: Tokens.Control.minimumTapTarget)
+            .frame(minHeight: Tokens.Control.minimumTapTarget + Tokens.Space.xxs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.row.name), strength \(Int((row.row.strength * 100).rounded())) percent")
-        .accessibilityHint(row.row.isLabelShown ? "" : "Label not checked")
+        .accessibilityHint(row.row.isLabelShown ? "Opens details" : "Label not checked. Opens details")
     }
 }
 
@@ -208,22 +203,26 @@ struct ConfidenceDot: View {
         Circle()
             .strokeBorder(color, lineWidth: isLabelShown ? 0 : 1.2)
             .background(Circle().fill(isLabelShown ? color : .clear))
-            .frame(width: 7, height: 7)
+            .frame(width: 6, height: 6)
             .accessibilityHidden(true)
     }
 }
 
-/// The tapped patch: a 2 pt white rounded outline with a dark 1 pt halo, legible on any image (05 section 4).
+/// The tapped patch: corner brackets in the accent with a dark halo, legible on any image (05 section 4).
 struct PatchOutline: View {
     let rect: CGRect
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 3, style: .continuous)
-            .strokeBorder(Color.black.opacity(0.55), lineWidth: 4)
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).inset(by: 1).strokeBorder(.white, lineWidth: 2))
-            .frame(width: rect.width + 4, height: rect.height + 4)
-            .position(x: rect.midX, y: rect.midY)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+        let length = rect.width * 0.35
+        ZStack {
+            CornerBrackets(inset: 0, length: length)
+                .stroke(Color.black.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .square))
+            CornerBrackets(inset: 0, length: length)
+                .stroke(Palette.accent.dark, style: StrokeStyle(lineWidth: 2, lineCap: .square))
+        }
+        .frame(width: rect.width + 4, height: rect.height + 4)
+        .position(x: rect.midX, y: rect.midY)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
