@@ -51,7 +51,11 @@ public struct LiveScreen: View {
     private var cameraArea: some View {
         ZStack(alignment: .topLeading) {
             Palette.cameraBackground
-            FrameSurfaceView(surface: frame)
+            // With no picture to show (no camera access, no camera, no model), the last frame and its overlay are
+            // stale: show only the state's symbol.
+            if cameraSymbol == nil {
+                FrameSurfaceView(surface: frame)
+            }
             GeometryReader { proxy in
                 let square = PatchGrid.aspectFitSquare(in: CGRect(origin: .zero, size: proxy.size))
                 Color.clear
