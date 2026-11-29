@@ -14,7 +14,7 @@ export const SAMPLE_PHOTOS: readonly PhotoCredit[] = [
 export const PHOTO_LICENCE = "CC BY 2.0";
 export const PHOTO_CHANGES = "modified: cropped, resized, overlaid by LiveScope";
 export const OPEN_IMAGES_NO_WARRANTY =
-  "Google: “we make no representations or warranties regarding the license status of each image and you should verify the license for each image yourself.”";
+  'Google: "we make no representations or warranties regarding the license status of each image and you should verify the license for each image yourself."';
 
 export const MODEL_CREDITS: readonly { name: string; terms: string }[] = [
   { name: "DINOv2 ViT-S/14 with registers and its ImageNet linear head, Meta AI", terms: "Apache-2.0; converted to Core ML and split (modified)" },

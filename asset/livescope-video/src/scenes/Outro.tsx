@@ -4,7 +4,7 @@ import { INK, INK_SOFT, MONO, SYSTEM, ramp, sec } from "../look";
 import { Caption, Stage } from "../parts";
 
 export const REPO = "github.com/byeolki/livescope";
-export const OUTRO_FRAMES = sec(6);
+export const OUTRO_FRAMES = sec(7);
 
 /** Wordmark and repository; the Mac shot, if it exists, comes before this in its own scene. */
 export const Outro: React.FC = () => {

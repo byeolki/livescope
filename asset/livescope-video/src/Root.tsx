@@ -1,14 +1,13 @@
 import React from "react";
 import { Composition } from "remotion";
-import { FPS, H, W, sec } from "./look";
-import { Credits } from "./scenes/Credits";
-import { NUMBERS_FRAMES, Numbers } from "./scenes/Numbers";
-import { OUTRO_FRAMES, Outro } from "./scenes/Outro";
+import { FILM_FRAMES, Film, SCENES, SceneOnly } from "./Film";
+import { FPS, H, W } from "./look";
 
 export const Root: React.FC = () => (
   <>
-    <Composition id="Scene-Numbers" component={Numbers} durationInFrames={NUMBERS_FRAMES} fps={FPS} width={W} height={H} />
-    <Composition id="Scene-Outro" component={Outro} durationInFrames={OUTRO_FRAMES} fps={FPS} width={W} height={H} />
-    <Composition id="Scene-Credits" component={Credits} durationInFrames={sec(9)} fps={FPS} width={W} height={H} />
+    <Composition id="Film" component={Film} durationInFrames={FILM_FRAMES} fps={FPS} width={W} height={H} />
+    {SCENES.map((scene) => (
+      <Composition key={scene.id} id={`Scene-${scene.id}`} component={SceneOnly} defaultProps={{ id: scene.id }} durationInFrames={scene.frames} fps={FPS} width={W} height={H} />
+    ))}
   </>
 );

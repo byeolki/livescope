@@ -4,7 +4,7 @@ import { FIGURES, type Figure } from "../data/numbers";
 import { INK, INK_SOFT, MONO, SYSTEM, ramp, sec } from "../look";
 import { Stage } from "../parts";
 
-export const NUMBERS_FRAMES = sec(6);
+export const NUMBERS_FRAMES = sec(7);
 const SHOWN: readonly Figure[] = [FIGURES.causalShare, FIGURES.explainedVariance, FIGURES.labelsShown, FIGURES.trainingCost];
 const STAGGER = 8;
 

@@ -21,7 +21,7 @@ export const Credits: React.FC = () => {
         <div style={{ fontSize: 40, fontWeight: 600, color: INK, marginBottom: 18 }}>Sample photos · Open Images V7 · {PHOTO_LICENCE}</div>
         <div style={{ fontSize: 25, color: INK_SOFT, marginBottom: 10 }}>{PHOTO_CHANGES}</div>
         {SAMPLE_PHOTOS.map((p) => (
-          <Row key={p.imageId} left={`${p.subject} — ${p.author}`} right={p.originalUrl} leftWidth={560} mono />
+          <Row key={p.imageId} left={`${p.subject}: ${p.author}`} right={p.originalUrl} leftWidth={560} mono />
         ))}
         <div style={{ fontSize: 22, color: INK_SOFT, marginTop: 14, width: 1600, lineHeight: 1.4 }}>
           Example crops in the app are Open Images photos too ({PHOTO_LICENCE}, cropped and resized); every author is listed in the app&apos;s About screen and the README. {OPEN_IMAGES_NO_WARRANTY}

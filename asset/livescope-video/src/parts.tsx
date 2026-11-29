@@ -91,7 +91,7 @@ export const Caption: React.FC<CaptionProps> = ({ frame, at, until, x, y, size =
         lineHeight: 1.12,
         letterSpacing: mono ? "-0.01em" : size > 60 ? "-0.025em" : "-0.01em",
         color,
-        whiteSpace: "nowrap",
+        whiteSpace: "pre",
         opacity: here * (1 - gone),
         transformOrigin: "0 0",
         transform: `translate(${left.toFixed(3)}px, ${(y + (1 - here) * size * 0.16).toFixed(3)}px) rotate(0.003deg)`,

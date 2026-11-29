@@ -5,8 +5,12 @@ set -eu
 cd "$(dirname "$0")/.."
 ML="${LIVESCOPE_ML:-/Users/byeolki/.paseo/worktrees/06kdpd3a/ml}"
 mkdir -p public/footage public/shots public/fonts src/data
-cp /tmp/livescope-qa/video/* public/footage/ 2>/dev/null || echo "no footage yet in /tmp/livescope-qa/video"
+# Simulator recordings are variable frame rate; a constant 30 fps copy seeks exactly.
+for f in /tmp/livescope-qa/video/*.mp4; do
+  ffmpeg -v error -y -i "$f" -vf fps=30 -c:v libx264 -preset medium -crf 14 -pix_fmt yuv420p -an "public/footage/$(basename "$f")"
+done
 cp /tmp/livescope-shots-v2/*.png public/shots/
 cp /System/Library/Fonts/SFNSMono.ttf public/fonts/
 cp "$ML/ml/results/numbers.json" src/data/numbers.json
 shasum -a 256 src/data/numbers.json
+./tools/extract-stills.sh
