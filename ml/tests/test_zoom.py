@@ -72,3 +72,17 @@ def test_readout_cli_compares_pytorch_and_coreml_on_stub(stub_with_stats, tmp_pa
     assert doc["images"][0]["sha256"] and doc["max_abs_diff"]["original"] < 0.05
     first = doc["images"][0]["levels"][0]
     assert set(first["pytorch_fp32_cpu"]["rows"]) == {"original", "ablated", "control"}
+
+
+def test_demo_image_runs_from_the_set_catalog_and_a_single_photo(tmp_path):
+    from tests.stubset import stub_dir
+
+    stub = stub_dir()
+    photo = tmp_path / "photo.jpg"
+    from livescope_ml.synthetic import generated_images, to_pil
+
+    to_pil(generated_images(300, seed=2)[0]).save(photo, quality=90)
+    out = tmp_path / "demo"
+    assert main(["demo-image", "--sae", str(stub), "--images", str(photo), "--level", "fine", "--out", str(out),
+                 "--device", "cpu", "--workers", "0"]) == 0
+    assert (out / "photo-fine.png").exists()

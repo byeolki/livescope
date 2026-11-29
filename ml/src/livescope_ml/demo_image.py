@@ -46,15 +46,15 @@ def render(frame: Frame, table: FeatureTable, level: Level, tail: torch.nn.Modul
     for slot, f in enumerate(rail.features):
         draw.rectangle((x, y + 2, x + 12, y + 14), fill=PALETTE[slot])
         tag = " (reserved)" if rail.reserved[slot] else ""
-        draw.text((x + 20, y), f"Feature #{f}  G{table.groups_of[f]}  score {scores[f]:.3f}{tag}", fill=(20, 20, 20))
+        draw.text((x + 20, y), f"{table.name(f)[:34]}  G{table.groups_of[f]}  {scores[f]:.3f}{tag}", fill=(20, 20, 20))
         y += 20
     if rail.features:
         batch = causal_batch(frame.residual, frame.z, decoder_raw, dense, seed=0, feature=rail.features[0])
         with torch.no_grad():
             probs = torch.softmax(tail(batch.residual).float(), -1)
-        control = f"Feature #{batch.control}" if batch.control is not None else "random direction"
+        control = table.name(batch.control) if batch.control is not None else "a random direction"
         y += 12
-        for title, row in ((f"Original", 0), (f"Without #{batch.feature}", 1), (f"Without {control}", 2)):
+        for title, row in (("Original", 0), (f"Without {table.name(batch.feature)}", 1), (f"Without {control}", 2)):
             draw.text((x, y), title, fill=(20, 20, 20))
             y += 18
             top = probs[row].topk(3)

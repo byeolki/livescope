@@ -92,7 +92,7 @@ def run_export(args: argparse.Namespace) -> int:
 def add_image_source_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--subset", help="Open Images subset CSV from `livescope stats --make-subset` (uses its split)")
     p.add_argument("--split", default="stats", choices=("stats", "causal"), help="subset split (default stats)")
-    p.add_argument("--images", required=True, help="image folder (Open Images <id>.jpg, or any *.jpg)")
+    p.add_argument("--images", required=True, help="one photo, or a folder (Open Images <id>.jpg, or any jpg/png)")
 
 
 def example_images(args: argparse.Namespace):
@@ -101,6 +101,12 @@ def example_images(args: argparse.Namespace):
     from livescope_ml.stats import ExampleImage, folder_images
 
     folder = Path(args.images)
+    if folder.is_file():
+        from functools import partial
+
+        from livescope_ml.stats import open_exif_upright
+
+        return [ExampleImage(folder.stem, partial(open_exif_upright, folder))], {}
     if not args.subset:
         return folder_images(folder), {}
     subset = read_subset_csv(Path(args.subset))
@@ -297,7 +303,7 @@ def run_bundle(args: argparse.Namespace) -> int:
 
 def add_analysis_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--sae", required=True, help="SAE run or set directory")
-    p.add_argument("--stats", required=True, help="stats directory (scale, dense, eligibility)")
+    p.add_argument("--stats", help="stats directory (scale, dense, eligibility); default: <sae>/FeatureCatalog")
     p.add_argument("--limit", type=int, default=None, help="use at most this many images")
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--device", default="auto", help="cuda, mps, cpu or auto (default)")
@@ -308,7 +314,6 @@ def add_analysis_args(p: argparse.ArgumentParser) -> None:
 def _analysis_setup(args: argparse.Namespace):
     from livescope_ml.backbone import Backbone, Tail, load_classifier
     from livescope_ml.checkpoint import load_sae
-    from livescope_ml.frames import FeatureTable
 
     sae = load_sae(Path(args.sae))
     classifier = load_classifier()
@@ -316,7 +321,19 @@ def _analysis_setup(args: argparse.Namespace):
     backbone = Backbone(classifier, sae.config.layer, sae.config.input_size)
     tail = Tail(classifier, sae.config.layer).to(device).eval()
     images, _ = example_images(args)
-    return sae, backbone, tail, images[: args.limit] if args.limit else images, FeatureTable.from_stats(Path(args.stats)), device
+    return sae, backbone, tail, images[: args.limit] if args.limit else images, feature_table(args), device
+
+
+def feature_table(args: argparse.Namespace):
+    """Stats directory when given (offline evals), else the set's own catalog (what a judge or the app has)."""
+    from livescope_ml.frames import FeatureTable
+
+    if args.stats:
+        return FeatureTable.from_stats(Path(args.stats))
+    catalog = Path(args.sae) / "FeatureCatalog" / "catalog.json"
+    if not catalog.exists():
+        raise SystemExit(f"no --stats given and no catalog at {catalog}")
+    return FeatureTable.from_catalog(catalog)
 
 
 def add_causal_args(p: argparse.ArgumentParser) -> None:
