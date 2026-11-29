@@ -11,16 +11,35 @@ https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index
 
 ## Local use (Mac)
 
+Requires macOS 14+ on Apple silicon (Core ML prediction and compute plans need macOS), Python 3.12 and
+[uv](https://docs.astral.sh/uv/). The first run downloads the DINOv2 weights (~90 MB) into `ml/.cache/torch/`.
+
 ```bash
 cd ml
 uv sync
-uv run pytest -q
-uv run livescope --help
 ARTIFACTS="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/artifacts"
-uv run livescope export --stub --out "$ARTIFACTS/stub"          # contract stub set for the app
+uv run livescope export --stub --out "$ARTIFACTS/stub"          # contract stub set (the contract tests need it)
+uv run pytest -q                                                  # without the stub, 16 contract/parity tests skip
+uv run livescope --help
 uv run livescope export --stub --input-size 196                   # ADR-039 fallback, writes $ARTIFACTS/stub-196
 uv run livescope bundle --check "$ARTIFACTS/stub/FeatureCatalog"
 ```
+
+### See the features of a photo (`demo-image`)
+
+`demo-image` renders what the app shows for one photo at Coarse, Mid and Fine: the Map overlay of the 5 rail
+features (labelled ones, as in the app), and the causal readout (original, without the strongest rail feature,
+without a matched control). It needs a trained set: the three `.mlpackage` models are not used, only
+`sae.safetensors`, `config.json` and `FeatureCatalog/` of the release set (layer 11, `4addb00fe6ff`):
+
+```bash
+SET="$ARTIFACTS/4addb00fe6ff"       # or wherever the release set was unpacked
+uv run livescope demo-image --sae "$SET" --images path/to/photo.jpg --level all --out demo-out
+```
+
+It writes `demo-out/<photo>-coarse.png`, `-mid.png` and `-fine.png` and prints their paths. `--images` also takes a
+folder. `livescope readout --set "$SET" --stats ... --images ... --out readout.json` gives the same readout as
+numbers through PyTorch and through the exported Core ML models.
 
 ## Runbook: rental R1 (vast.ai RTX 5090)
 

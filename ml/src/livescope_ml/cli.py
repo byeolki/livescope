@@ -330,10 +330,13 @@ def feature_table(args: argparse.Namespace):
 
     if args.stats:
         return FeatureTable.from_stats(Path(args.stats))
+    import json
+
     catalog = Path(args.sae) / "FeatureCatalog" / "catalog.json"
     if not catalog.exists():
         raise SystemExit(f"no --stats given and no catalog at {catalog}")
-    return FeatureTable.from_catalog(catalog)
+    # Like the app: a labelled catalog ranks only features with a shown label; an interim one ranks all.
+    return FeatureTable.from_catalog(catalog, shown_only=not json.loads(catalog.read_text())["interim"])
 
 
 def add_causal_args(p: argparse.ArgumentParser) -> None:
