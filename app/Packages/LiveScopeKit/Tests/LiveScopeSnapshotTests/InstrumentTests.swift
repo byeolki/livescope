@@ -3,6 +3,7 @@ import LiveScopeCore
 import LiveScopeEngine
 import LiveScopeRender
 @testable import LiveScopeUI
+import SwiftUI
 import Testing
 
 struct InstrumentTests {
@@ -35,5 +36,17 @@ struct InstrumentTests {
         #expect(reason == "This build of LiveScope is missing its vision model. Reinstall the app.")
         try FileManager.default.createDirectory(at: urls.encoder, withIntermediateDirectories: true)
         #expect(!ModelLoadFailure.reason(for: CocoaError(.fileNoSuchFile), urls: urls).contains("missing its"))
+    }
+
+    @MainActor
+    @Test func `the S5 panel keeps its height when the readout arrives`() throws {
+        func height(_ readout: CausalContent.Readout) throws -> Int {
+            let content = CausalContent(feature: 1, featureName: "dog nose", mode: .frozen, control: .matched(2), readout: readout)
+            let renderer = ImageRenderer(content: CausalPanel(content: content).frame(width: 370))
+            renderer.proposedSize = ProposedViewSize(width: 370, height: nil)
+            return try #require(renderer.cgImage).height
+        }
+        let ready = CausalContent.Readout.ready(classes: ["boxer", "pug", "beagle"], rows: [[0.5, 0.3, 0.1], [0.4, 0.3, 0.1], [0.5, 0.3, 0.1]])
+        #expect(try height(.computing) == height(ready))
     }
 }
