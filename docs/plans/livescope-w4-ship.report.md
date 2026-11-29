@@ -36,7 +36,7 @@ Not in the release: training data, activations, `ml/runs/`, owner photos. The re
 6. **Licences in place:** `LICENSE` (MIT), README credits (DINOv2 Apache-2.0, COCO terms, Open Images CC BY 2.0 with per-image attribution and Google's no-warranty sentence, Qwen3-VL Apache-2.0), `docs/gallery/ATTRIBUTION.md`, `docs/plans/livescope-w2-ml.shots/ATTRIBUTION.md`.
 7. **Open Images imagery in the repo:** `docs/gallery/` (13 derived JPEGs of 4 CC BY 2.0 photos) and 3 sample VLM grids, each with attribution files. The app QA's 4 sample photos are not committed. Owner decision: keep the gallery (recommended; CC BY 2.0 allows it with attribution) or replace it with the owner's own photos.
 8. **Build-start statement** in README: all code written during the hackathon from the first commit on 2026-11-28.
-9. **Sample photos in the Mac zip:** the current local zip was built for QA. Default: rebuild the release zip with the 4 Open Images sample photos and add their per-image attribution to the About credits (same source as `docs/gallery/ATTRIBUTION.md`), so judges without a webcam can try sample mode.
+9. **Sample photos in the Mac zip:** the current local zip was built for QA. Default: rebuild the release zip after `app/scripts/fetch-sample-photos.sh` (copies the 4 photos and their `attributions.json` into the gitignored `app/Artifacts/SamplePhotos/`); About then lists each photo's author, links, CC BY 2.0 and the modification note (implemented and tested in the QA batch).
 
 ## 3. Devpost form text
 
@@ -51,7 +51,7 @@ Not in the release: training data, activations, `ml/runs/`, owner photos. The re
 
 1. Approve the final merge and push of the QA batch (conductor runs it).
 2. Decide checklist items 2 and 7.
-3. Upload the video v1 to YouTube or Vimeo (owner's account) and paste the link into the README and Devpost.
+3. Upload the video v1 (`/tmp/livescope-video/livescope-v1.mp4`, 2:07.6, 55 MB, captions only, iOS Simulator footage labelled as such) to YouTube or Vimeo (owner's account) and paste the link into the README and Devpost.
 4. Create the GitHub Release with the two assets (conductor can run `gh release create` after the yes).
 5. Make the repository public.
 6. Submit on Devpost with the text above.
