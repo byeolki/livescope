@@ -25,7 +25,7 @@ struct FixtureRecorderTests {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let fixtures = TestArtifacts.fixturesDirectory
-        let catalogFixtures = fixtures.appending(path: "FeatureCatalog")
+        let catalogFixtures = fixtures.appending(path: "StubCatalog")
         try FileManager.default.createDirectory(at: catalogFixtures, withIntermediateDirectories: true)
         try encoder.encode(recorded).write(to: fixtures.appending(path: "frame-analysis.json"))
         for name in ["catalog.json", "thumbs.bin", "classes.json", "attributions.json"] {

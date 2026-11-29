@@ -42,17 +42,35 @@ public struct LiveScreenContent {
     public var phase: LivePhase
     public var statistics: EngineStatistics?
     public var isInterimCatalog = false
-    /// Display name of the Spotlight feature, when one is shown.
-    public var spotlightName: String?
+    /// The rail, one entry per slot (nil = empty slot).
+    public var rail: [RailItem?]
+    /// The feature drawn in Spotlight mode; nil draws the Map (01 F2).
+    public var spotlightFeature: Int?
     public var samplePhotos: [CGImage] = []
     public var selectedSample = 0
+    /// Set while the frame is frozen on a tapped patch (S1 `frozen` with S2 open).
+    public var inspection: Inspection?
+    /// Patch grid side of the loaded model (from `livescope.input_size`).
+    public var gridSide = PatchGrid(inputSize: 224).side
+    /// The Matryoshka level shown by the level control.
+    public var level: MatryoshkaLevel = .fine
+    /// Debug builds: SC7/SC8 counters under the HUD.
+    public var counters: StabilityCounters?
+    /// S1 `thermalReduced` / `thermalPaused` line over the camera.
+    public var thermalNotice: ThermalNotice?
+    /// S1 `noFeatures`: the rail has been empty for over a second.
+    public var isNothingStandingOut = false
+    /// Display mirroring (Mac webcam); hit testing un-mirrors taps.
+    public var isMirrored = false
 
-    public init(phase: LivePhase, statistics: EngineStatistics? = nil, isInterimCatalog: Bool = false, spotlightName: String? = nil,
+    public init(phase: LivePhase, statistics: EngineStatistics? = nil, isInterimCatalog: Bool = false,
+                rail: [RailItem?] = Array(repeating: nil, count: FeatureStabilizer.railCount), spotlightFeature: Int? = nil,
                 samplePhotos: [CGImage] = [], selectedSample: Int = 0) {
         self.phase = phase
         self.statistics = statistics
         self.isInterimCatalog = isInterimCatalog
-        self.spotlightName = spotlightName
+        self.rail = rail
+        self.spotlightFeature = spotlightFeature
         self.samplePhotos = samplePhotos
         self.selectedSample = selectedSample
     }
@@ -66,6 +84,18 @@ public struct LiveScreenActions {
     public var useCamera: () -> Void = {}
     public var retry: () -> Void = {}
     public var selectSample: (Int) -> Void = { _ in }
+    /// Chip tap: Spotlight this feature, or back to Map when it already is.
+    public var toggleSpotlight: (Int) -> Void = { _ in }
+    /// Chip long-press or inspector row: open S4 for this feature (w2 T6).
+    public var openFeature: (Int) -> Void = { _ in }
+    /// Tap on the image: freeze (if live) and inspect this patch.
+    public var inspect: (Int) -> Void = { _ in }
+    /// S2's Resume: close the inspector and resume live inference.
+    public var resume: () -> Void = {}
+    /// The level control.
+    public var setLevel: (MatryoshkaLevel) -> Void = { _ in }
+    /// The browse button: open S3.
+    public var openBrowser: () -> Void = {}
 
     public init() {}
 }

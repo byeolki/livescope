@@ -11,8 +11,8 @@ public final class OffscreenFrameRenderer: FrameRendering {
     public let pixelSize: CGSize
     public private(set) var image: CGImage?
 
-    public init(pixelSize: CGSize, colorMap: ColorMap) throws {
-        pass = try FrameRenderPass(colorMap: colorMap)
+    public init(pixelSize: CGSize, colorMap: ColorMap, mapPalette: [SIMD3<Float>] = []) throws {
+        pass = try FrameRenderPass(colorMap: colorMap, mapPalette: mapPalette)
         self.pixelSize = pixelSize
     }
 

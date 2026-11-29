@@ -5,7 +5,7 @@ import LiveScopeUI
 import SwiftUI
 import Testing
 
-/// S1 states in w1 scope, light and dark, through the offscreen frame renderer (07 section 1, SC10).
+/// Snapshotted S1 and S2 states, light and dark, through the offscreen frame renderer (07 section 1, SC10).
 /// References come from the iOS Simulator run; the macOS run renders them as a smoke check only, because
 /// text rasterises differently on the two platforms.
 @MainActor
@@ -13,22 +13,31 @@ struct LiveScreenSnapshotTests {
     static let referenceScale: CGFloat = 1
     static let phoneInsets = EdgeInsets(top: 54, leading: 0, bottom: 34, trailing: 0)
 
+    static func fixture() throws -> FixtureContent {
+        try #require(FixtureContent.load(
+            analysisURL: Snapshot.fixturesDirectory.appending(path: "frame-analysis.json"),
+            photoURL: Snapshot.fixturesDirectory.appending(path: "frame.jpg"),
+            catalogDirectory: Snapshot.fixturesDirectory.appending(path: "StubCatalog")))
+    }
+
     static func screen(_ state: ScreenState, scene: FixtureScene, scale: CGFloat) throws -> some View {
+        let fixture = try fixture()
         let samplePhotos = [try scene.cameraImage(size: CGSize(width: 28, height: 28), spotlight: nil)]
-        let content = FixtureContent.content(
-            for: state, samplePhotos: samplePhotos, spotlightName: scene.displayName(scene.analysis.spotlightFeature), showsHUD: true)
+        let content = fixture.content(for: state, samplePhotos: samplePhotos, showsHUD: true)
         let frame: FrameSurface = switch state {
         case .liveCameraDenied, .liveCameraUnavailable, .liveModelError: .none
         default: .rendered { size in
             let renderer = try? OffscreenFrameRenderer(
-                pixelSize: CGSize(width: size.width * scale, height: size.height * scale), colorMap: Tokens.spotlightColorMap)
-            return try? renderer?.makeImage(FrameContent(pixelBuffer: scene.frame, spotlight: state == .liveLoadingModel ? nil : scene.spotlight))
+                pixelSize: CGSize(width: size.width * scale, height: size.height * scale),
+                colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
+            let showsMap = state != .liveLoadingModel && state != .liveNoFeatures
+            return try? renderer?.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: showsMap ? fixture.map : nil))
         }
         }
         return LiveScreen(content: content, frame: frame, insets: phoneInsets)
     }
 
-    @Test(arguments: ScreenState.w1States.sorted { $0.rawValue < $1.rawValue })
+    @Test(arguments: ScreenState.snapshottedStates.filter { $0.screen == .live }.sorted { $0.rawValue < $1.rawValue })
     func `S1 state matches its reference in light and dark`(state: ScreenState) throws {
         let scene = try FixtureScene()
         for scheme in [ColorScheme.light, .dark] {
@@ -46,7 +55,8 @@ struct LiveScreenSnapshotTests {
                 let device = "mac"
                 #endif
                 let still = try Snapshot.render(try Self.screen(state, scene: scene, scale: 2), size: Snapshot.phoneSize, scheme: scheme, scale: 2)
-                try Snapshot.writePNG(still, to: Snapshot.shotsDirectory.appending(path: "states/\(device)-\(state.snapshotFileName(isDark: scheme == .dark))"))
+                let name = state.snapshotFileName(isDark: scheme == .dark).replacingOccurrences(of: ".png", with: ".jpg")
+                try Snapshot.writeJPEG(still, to: Snapshot.currentShotsDirectory.appending(path: "\(device)-\(name)"))
             }
         }
     }

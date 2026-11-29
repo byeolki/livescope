@@ -36,6 +36,9 @@ targets:
         buildPhase: resources
       - path: Fixtures/frame-analysis.json
         buildPhase: resources
+      - path: Fixtures/StubCatalog
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: LiveScopeKit
         product: LiveScopeKit
@@ -78,6 +81,9 @@ targets:
         buildPhase: resources
       - path: Fixtures/frame-analysis.json
         buildPhase: resources
+      - path: Fixtures/StubCatalog
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: LiveScopeKit
         product: LiveScopeKit
@@ -105,3 +111,5 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.byeolki.livescope.mac
         PRODUCT_NAME: LiveScopeMac
+        # Apple-silicon Macs only (05 section 10): Float16, used for the model's fp16 outputs, does not exist on Intel.
+        ARCHS: arm64

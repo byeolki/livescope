@@ -3,7 +3,11 @@ import SwiftUI
 
 @main
 struct LiveScopeMacApp: App {
-    private let configuration = LaunchConfiguration.bundle(.main, arguments: ProcessInfo.processInfo.arguments, showsHUD: AppBuild.showsHUD)
+    private let configuration: LaunchConfiguration = {
+        var configuration = LaunchConfiguration.bundle(.main, arguments: ProcessInfo.processInfo.arguments, showsHUD: AppBuild.showsHUD)
+        configuration.showsDebugCounters = AppBuild.isDebug
+        return configuration
+    }()
 
     var body: some Scene {
         WindowGroup {
@@ -24,7 +28,9 @@ enum PhoneWindow {
 enum AppBuild {
     #if DEBUG
     static let showsHUD = true
+    static let isDebug = true
     #else
     static let showsHUD = false
+    static let isDebug = false
     #endif
 }

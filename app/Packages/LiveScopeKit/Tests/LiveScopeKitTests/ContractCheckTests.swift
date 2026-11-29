@@ -3,18 +3,12 @@ import LiveScopeCore
 import Testing
 
 struct ContractCheckTests {
-    func metadata(_ role: ModelRole, sae: String = "9c1b2e7f40aa", contract: Int = 1, inputSize: Int = 224) -> ModelMetadata {
-        ModelMetadata(contract: contract, role: role, saeID: sae, backbone: "dinov2_vits14_reg", layer: 10, inputSize: inputSize, layout: .contractV1)
+    func metadata(_ role: ModelRole, sae: String = "9c1b2e7f40aa", contract: Int = expectedContractVersion, inputSize: Int = 224) -> ModelMetadata {
+        ModelMetadata(contract: contract, role: role, saeID: sae, backbone: "dinov2_vits14_reg", layer: 10, inputSize: inputSize, layout: .contract2)
     }
 
     func catalog(sae: String) throws -> FeatureCatalog {
-        let json = """
-        {"contract":1,"saeId":"\(sae)","dSae":8192,"groups":[512,2048,8192],"slots":[8,8,16],"layer":10,"interim":true,
-         "thumbTiers":{"shown":4,"other":2},"features":[\((0..<8192).map { id in
-            "{\"id\":\(id),\"group\":\(id < 512 ? 0 : id < 2048 ? 1 : 2),\"label\":\"\",\"labelSource\":\"none\",\"labelShown\":false,\"frequency\":0,\"scale\":1,\"dense\":false,\"thumbs\":[]}"
-         }.joined(separator: ","))]}
-        """
-        return try FeatureCatalog.decode(from: Data(json.utf8))
+        TestCatalog.make(layout: .contract2, interim: true, saeID: sae)
     }
 
     @Test func `matching set validates with the encoder's geometry`() throws {
@@ -37,8 +31,9 @@ struct ContractCheckTests {
     }
 
     @Test func `another contract version is refused`() {
-        #expect(throws: ContractError.contractVersion(role: .topk, found: 2, expected: 1)) {
-            try ContractCheck.validate(encoder: metadata(.encoder), topk: metadata(.topk, contract: 2), tail: nil, catalog: nil)
+        // A stale contract-1 top-k model (8/8/16 slots) next to contract-2 models.
+        #expect(throws: ContractError.contractVersion(role: .topk, found: 1, expected: 2)) {
+            try ContractCheck.validate(encoder: metadata(.encoder), topk: metadata(.topk, contract: 1), tail: nil, catalog: nil)
         }
     }
 

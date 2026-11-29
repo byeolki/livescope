@@ -21,12 +21,17 @@ final class FrameRenderPass {
     private let pipeline: any MTLRenderPipelineState
     private let textureCache: CVMetalTextureCache
     private let colorMapTexture: any MTLTexture
-    private var overlayTexture: (any MTLTexture)?
+    /// Per-layer texture caches: index 0 for the current overlay, 1 for the one fading out.
+    private var strengthTextures: [(any MTLTexture)?] = [nil, nil]
+    private var slotTextures: [(any MTLTexture)?] = [nil, nil]
     private let emptyOverlay: any MTLTexture
+    private let emptySlots: any MTLTexture
+    private let mapPalette: [SIMD4<Float>]
     private var recentCameraTextures: [CVMetalTexture] = []
     private static let retainedCameraTextureCount = 3
 
-    init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), colorMap: ColorMap) throws {
+    /// - Parameter mapPalette: the Map hue of each rail slot, sRGB 0...1.
+    init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), colorMap: ColorMap, mapPalette: [SIMD3<Float>]) throws {
         guard let device, let queue = device.makeCommandQueue() else { throw Failure.noDevice }
         self.device = device
         self.queue = queue
@@ -51,6 +56,10 @@ final class FrameRenderPass {
 
         let empty = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: 1, height: 1, mipmapped: false)
         emptyOverlay = device.makeTexture(descriptor: empty)!
+        let emptySlotsDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Uint, width: 1, height: 1, mipmapped: false)
+        emptySlots = device.makeTexture(descriptor: emptySlotsDescriptor)!
+        emptySlots.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [MapOverlay.noSlot], bytesPerRow: 1)
+        self.mapPalette = mapPalette.map { SIMD4($0, 1) }
     }
 
     /// Encodes the frame draw into `target`, which must be `pixelFormat` and the drawable's pixel size.
@@ -72,7 +81,8 @@ final class FrameRenderPass {
             outsideDim: Self.outsideDim,
             overlayStrength: content.overlayStrength,
             mirrored: content.isMirrored ? 1 : 0,
-            hasOverlay: content.spotlight == nil ? 0 : 1)
+            overlayMode: 0, mapSide: 1, previousMode: 0, previousMapSide: 1,
+            crossFade: content.crossFade?.progress ?? 1)
 
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -82,10 +92,14 @@ final class FrameRenderPass {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentTexture(camera, index: 0)
-        encoder.setFragmentTexture(content.spotlight.map(overlay(for:)) ?? emptyOverlay, index: 1)
+        (uniforms.overlayMode, uniforms.mapSide) = bind(content.overlay, encoder: encoder, valuesIndex: 1, slotsIndex: 3, cache: 0)
+        (uniforms.previousMode, uniforms.previousMapSide) = bind(
+            content.crossFade?.from ?? .none, encoder: encoder, valuesIndex: 4, slotsIndex: 5, cache: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FrameUniforms>.stride, index: 0)
         encoder.setFragmentTexture(colorMapTexture, index: 2)
+        var palette = mapPalette.isEmpty ? [SIMD4<Float>(repeating: 0)] : mapPalette
+        encoder.setFragmentBytes(&palette, length: MemoryLayout<SIMD4<Float>>.stride * palette.count, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
         // CoreVideo textures must outlive the GPU read; a few frames of history covers every in-flight draw.
@@ -93,15 +107,46 @@ final class FrameRenderPass {
         if recentCameraTextures.count > Self.retainedCameraTextureCount { recentCameraTextures.removeFirst() }
     }
 
-    private func overlay(for spotlight: SpotlightOverlay) -> any MTLTexture {
-        if overlayTexture?.width != spotlight.side {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: spotlight.side, height: spotlight.side, mipmapped: false)
-            descriptor.usage = .shaderRead
-            overlayTexture = device.makeTexture(descriptor: descriptor)
+    /// Binds an overlay's textures and returns its shader mode and Map side.
+    private func bind(_ layer: OverlayLayer, encoder: any MTLRenderCommandEncoder, valuesIndex: Int, slotsIndex: Int, cache: Int) -> (UInt32, UInt32) {
+        switch layer {
+        case .none:
+            encoder.setFragmentTexture(emptyOverlay, index: valuesIndex)
+            encoder.setFragmentTexture(emptySlots, index: slotsIndex)
+            return (0, 1)
+        case .spotlight(let spotlight):
+            encoder.setFragmentTexture(strengthTexture(spotlight.values, side: spotlight.side, cache: cache), index: valuesIndex)
+            encoder.setFragmentTexture(emptySlots, index: slotsIndex)
+            return (1, 1)
+        case .map(let map):
+            encoder.setFragmentTexture(strengthTexture(map.strengths, side: map.side, cache: cache), index: valuesIndex)
+            encoder.setFragmentTexture(slotTexture(map, cache: cache), index: slotsIndex)
+            return (2, UInt32(map.side))
         }
-        let texture = overlayTexture!
-        let halves = spotlight.values.map(Float16.init)
-        texture.replace(region: MTLRegionMake2D(0, 0, spotlight.side, spotlight.side), mipmapLevel: 0, withBytes: halves, bytesPerRow: spotlight.side * 2)
+    }
+
+    /// Per-patch strength (Spotlight value or Map strength) as an `r16Float` side x side texture.
+    private func strengthTexture(_ values: [Float], side: Int, cache: Int) -> any MTLTexture {
+        if strengthTextures[cache]?.width != side {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Float, width: side, height: side, mipmapped: false)
+            descriptor.usage = .shaderRead
+            strengthTextures[cache] = device.makeTexture(descriptor: descriptor)
+        }
+        let texture = strengthTextures[cache]!
+        let halves = values.map(Float16.init)
+        texture.replace(region: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0, withBytes: halves, bytesPerRow: side * 2)
+        return texture
+    }
+
+    /// Map slot indices as an `r8Uint` side x side texture, read with nearest lookup.
+    private func slotTexture(_ map: MapOverlay, cache: Int) -> any MTLTexture {
+        if slotTextures[cache]?.width != map.side {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Uint, width: map.side, height: map.side, mipmapped: false)
+            descriptor.usage = .shaderRead
+            slotTextures[cache] = device.makeTexture(descriptor: descriptor)
+        }
+        let texture = slotTextures[cache]!
+        texture.replace(region: MTLRegionMake2D(0, 0, map.side, map.side), mipmapLevel: 0, withBytes: map.slots, bytesPerRow: map.side)
         return texture
     }
 }
@@ -115,5 +160,9 @@ struct FrameUniforms {
     var outsideDim: Float
     var overlayStrength: Float
     var mirrored: UInt32
-    var hasOverlay: UInt32
+    var overlayMode: UInt32
+    var mapSide: UInt32
+    var previousMode: UInt32
+    var previousMapSide: UInt32
+    var crossFade: Float
 }

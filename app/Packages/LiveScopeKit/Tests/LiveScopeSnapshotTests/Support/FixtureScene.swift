@@ -20,8 +20,8 @@ struct FixtureScene {
         frame = try Self.pixelBuffer(from: directory.appending(path: "frame.jpg"))
         analysis = try JSONDecoder().decode(RecordedAnalysis.self, from: Data(contentsOf: directory.appending(path: "frame-analysis.json")))
         featureFrame = try analysis.featureFrame()
-        catalog = try FeatureCatalog.decode(from: Data(contentsOf: directory.appending(path: "FeatureCatalog/catalog.json")))
-        thumbs = try Data(contentsOf: directory.appending(path: "FeatureCatalog/thumbs.bin"))
+        catalog = try FeatureCatalog.decode(from: Data(contentsOf: directory.appending(path: "StubCatalog/catalog.json")))
+        thumbs = try Data(contentsOf: directory.appending(path: "StubCatalog/thumbs.bin"))
     }
 
     var spotlight: SpotlightOverlay {

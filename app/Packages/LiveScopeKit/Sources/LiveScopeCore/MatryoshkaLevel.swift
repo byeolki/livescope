@@ -26,7 +26,7 @@ public struct LevelFilter: Equatable, Sendable {
         self.layout = layout
     }
 
-    /// Slot range kept at `level`, e.g. 0..<8, 0..<16 and 0..<32 for contract 1.
+    /// Slot range kept at `level`, e.g. 0..<26, 0..<41 and 0..<48 with contract 2's 26 / 15 / 7 slots.
     public func slotRange(at level: MatryoshkaLevel) -> Range<Int> {
         0..<layout.slotRange(ofGroup: min(level.group, layout.groupCount - 1)).upperBound
     }

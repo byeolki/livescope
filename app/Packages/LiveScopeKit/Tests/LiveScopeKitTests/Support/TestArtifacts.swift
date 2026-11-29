@@ -7,7 +7,19 @@ import Testing
 /// Locates `app/Artifacts/` (filled by `scripts/fetch-artifacts.sh`) from this file's build-time path, so host-less
 /// tests on macOS and on the iOS Simulator read the same set without a bundle.
 enum TestArtifacts {
-    static let skipReason: Comment = "run scripts/fetch-artifacts.sh --stub first"
+    static var skipReason: Comment {
+        if let contract = installedContract, contract != expectedContractVersion {
+            return "app/Artifacts holds a contract-\(contract) set; fetch a contract-\(expectedContractVersion) set with scripts/fetch-artifacts.sh"
+        }
+        return "run scripts/fetch-artifacts.sh --stub first"
+    }
+
+    /// The installed catalog's contract version, read without decoding the whole catalog.
+    static var installedContract: Int? {
+        guard let data = try? Data(contentsOf: root.appending(path: "FeatureCatalog/catalog.json")),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["contract"] as? Int
+    }
 
     /// `app/`, five levels above `Tests/LiveScopeKitTests/Support/`.
     static let appDirectory = URL(filePath: #filePath)
@@ -31,9 +43,10 @@ enum TestArtifacts {
         return root.appending(path: "\(name).mlpackage")
     }
 
+    /// A complete set of the contract this build expects is installed.
     static var isPresent: Bool {
         ModelRole.allCases.allSatisfy { FileManager.default.fileExists(atPath: package($0).path) }
-            && FileManager.default.fileExists(atPath: root.appending(path: "FeatureCatalog/catalog.json").path)
+            && installedContract == expectedContractVersion
     }
 
     static var hasFixtureFrame: Bool {

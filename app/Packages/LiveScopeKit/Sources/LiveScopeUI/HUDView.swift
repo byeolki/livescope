@@ -6,12 +6,22 @@ import SwiftUI
 struct HUDView: View {
     let statistics: EngineStatistics
     var isInterimCatalog = false
+    /// Debug builds only: the SC7 and SC8 counters (05 section 5.5).
+    var counters: StabilityCounters?
 
     var body: some View {
-        Text(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Palette.overCameraSecondaryText)
-            .accessibilityLabel(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
+        VStack(alignment: .leading, spacing: 1) {
+            Text(Self.text(for: statistics, isInterimCatalog: isInterimCatalog))
+            if let counters { Text(Self.text(for: counters)) }
+        }
+        .font(Tokens.TypeScale.numeric)
+        .foregroundStyle(Palette.overCameraSecondaryText)
+        .accessibilityElement(children: .combine)
+    }
+
+    static func text(for counters: StabilityCounters) -> String {
+        let jaccard = counters.meanRawJaccard.map { String(format: "%.2f", $0) } ?? "–"
+        return "Jaccard \(jaccard) (30 s) · rail changes \(counters.recentRailChanges) / 5 s"
     }
 
     static func text(for statistics: EngineStatistics, isInterimCatalog: Bool = false) -> String {

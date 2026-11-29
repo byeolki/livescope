@@ -60,6 +60,9 @@ public enum ContractCheck {
             guard catalog.contract == expectedContractVersion else {
                 throw .catalogShape("contract \(catalog.contract), this app expects \(expectedContractVersion)")
             }
+            guard catalog.layer == encoder.layer else {
+                throw .catalogShape("is for layer \(catalog.layer), the models read layer \(encoder.layer)")
+            }
             guard catalog.groups == encoder.layout.groupSizes, catalog.slots == encoder.layout.slotsPerGroup else {
                 throw .catalogShape("groups or slots differ from the models'")
             }

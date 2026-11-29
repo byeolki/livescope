@@ -2,10 +2,14 @@ import LiveScopeCore
 import Testing
 
 struct ScreenStateTests {
-    @Test func `w1 allowlist holds every state except the six S1 states`() {
-        #expect(ScreenState.pendingStates.count == ScreenState.allCases.count - 6)
-        #expect(ScreenState.pendingStates.isDisjoint(with: ScreenState.w1States))
-        #expect(ScreenState.w1States.allSatisfy { $0.screen == .live })
+    @Test func `after w2 the allowlist holds exactly the S0, S5 and S6 states`() {
+        #expect(ScreenState.pendingStates == Set(ScreenState.allCases.filter { [.intro, .causal, .settings].contains($0.screen) }))
+    }
+
+    @Test func `allowlist holds every state not yet snapshotted`() {
+        #expect(ScreenState.pendingStates.count == ScreenState.allCases.count - ScreenState.snapshottedStates.count)
+        #expect(ScreenState.pendingStates.isDisjoint(with: ScreenState.snapshottedStates))
+        #expect(ScreenState.snapshottedStates.allSatisfy { [.live, .inspector, .browser, .featureDetail].contains($0.screen) })
     }
 
     @Test func `launch argument accepts full ids and S1 state names`() {

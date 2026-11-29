@@ -24,7 +24,20 @@ public struct LiveScreen: View {
             panel
         }
         .background(Palette.page.resolve(scheme))
+        .overlayPreferenceValue(AnalysedSquareKey.self) { square in
+            if let inspection = content.inspection, let square {
+                GeometryReader { proxy in
+                    let top = proxy[square].maxY + Tokens.Space.xs
+                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature)
+                        .padding(.bottom, insets.bottom)
+                        .frame(height: max(proxy.size.height - top, 0))
+                        .offset(y: top)
+                }
+            }
+        }
     }
+
+    private var grid: PatchGrid { PatchGrid(inputSize: content.gridSide * PatchGrid.patchSize) }
 
     // MARK: Camera area
 
@@ -32,6 +45,24 @@ public struct LiveScreen: View {
         ZStack(alignment: .topLeading) {
             Palette.cameraBackground
             FrameSurfaceView(surface: frame)
+            GeometryReader { proxy in
+                let square = PatchGrid.aspectFitSquare(in: CGRect(origin: .zero, size: proxy.size))
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { value in inspect(at: value.location, square: square) })
+                Color.clear
+                    .frame(width: square.width, height: square.height)
+                    .offset(x: square.minX, y: square.minY)
+                    .anchorPreference(key: AnalysedSquareKey.self, value: .bounds) { $0 }
+                    .allowsHitTesting(false)
+                if let inspection = content.inspection {
+                    PatchOutline(rect: grid.cellRect(ofPatch: inspection.patch, in: square, isMirrored: content.isMirrored))
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Camera image")
+            .accessibilityHint(isInspectable ? "Double-tap to inspect the centre patch" : "")
+            .accessibilityAction { if isInspectable { actions.inspect(grid.patchCount / 2 + grid.side / 2) } }
             if let symbol = cameraSymbol {
                 Image(systemName: symbol)
                     .font(.system(size: 44, weight: .regular))
@@ -42,10 +73,20 @@ public struct LiveScreen: View {
             VStack(alignment: .leading, spacing: Tokens.Space.xs) {
                 topBar
                 if let statistics = content.statistics {
-                    HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog)
+                    HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
                         .padding(.horizontal, Tokens.Space.xs)
                         .padding(.vertical, 2)
+                        .background(hudBackground.fill(Palette.overCamera))
+                }
+                // Shown whether or not the HUD is on (01 section 7, `thermalReduced`).
+                if let notice = content.thermalNotice, isInspectable {
+                    Label(notice.text, systemImage: notice == .paused ? "pause.circle" : "thermometer.medium")
+                        .font(Tokens.TypeScale.label)
+                        .foregroundStyle(Palette.overCameraText)
+                        .padding(.horizontal, Tokens.Space.s)
+                        .padding(.vertical, Tokens.Space.xxs + 2)
                         .background(Capsule().fill(Palette.overCamera))
+                        .accessibilityAddTraits(.updatesFrequently)
                 }
             }
             .padding(.horizontal, Tokens.Space.m)
@@ -53,6 +94,33 @@ public struct LiveScreen: View {
         }
         .clipped()
         .accessibilityElement(children: .contain)
+    }
+
+    private var isInspectable: Bool { content.phase == .live || content.phase == .sampleMode }
+
+    /// Tap on the image (01 F3): freezes and inspects the patch; outside the analysed square it is ignored.
+    private func inspect(at location: CGPoint, square: CGRect) {
+        guard isInspectable, let patch = grid.patchIndex(at: location, in: square, isMirrored: content.isMirrored) else { return }
+        actions.inspect(patch)
+    }
+
+    /// A capsule for the one-line HUD; a rounded rectangle once the debug counters add a second line.
+    private var hudBackground: AnyShape {
+        content.counters == nil
+            ? AnyShape(Capsule())
+            : AnyShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
+    }
+
+    private func topBarButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.overCameraText)
+                .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     /// One large symbol when there is no picture to show (house-style visual 12).
@@ -67,18 +135,19 @@ public struct LiveScreen: View {
 
     private var topBar: some View {
         HStack {
+            if isInspectable {
+                LevelControl(level: content.level, onSelect: actions.setLevel)
+            }
             Spacer()
-            if content.phase == .live {
-                Button(action: actions.trySamplePhotos) {
-                    Image(systemName: "photo.on.rectangle")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.overCameraText)
-                        .frame(width: Tokens.Control.minimumTapTarget, height: Tokens.Control.capsuleHeight)
-                        .background(Capsule().fill(Palette.overCamera))
-                        .contentShape(Capsule())
+            if isInspectable {
+                // Browse and the photo source share one capsule (01 section 7, S1 layout).
+                HStack(spacing: 0) {
+                    topBarButton("square.grid.2x2", label: "Browse features", action: actions.openBrowser)
+                    if content.phase == .live {
+                        topBarButton("photo.on.rectangle", label: "Sample photos", action: actions.trySamplePhotos)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Sample photos")
+                .background(Capsule().fill(Palette.overCamera))
             }
         }
         .frame(height: Tokens.Control.capsuleHeight)
@@ -107,7 +176,15 @@ public struct LiveScreen: View {
         case .loadingModel(let step, let isFirstLaunch):
             message(title: "Preparing the model for this phone…", detail: stepText(step) + (isFirstLaunch ? "\nThis happens once." : ""))
         case .live:
-            spotlightRow
+            if content.isNothingStandingOut {
+                Text(NoFeaturesNotice.text)
+                    .font(Tokens.TypeScale.label)
+                    .foreground(Palette.secondaryText)
+                    .frame(maxWidth: .infinity, minHeight: Tokens.Rail.chipHeight, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                rail
+            }
         case .cameraDenied:
             message(title: "Camera access is off", detail: "LiveScope needs the camera to show what the model sees. Allow it in Settings, or try the sample photos.")
             buttons(quiet: ("Try sample photos", actions.trySamplePhotos), primary: ("Open Settings", actions.openSettings))
@@ -118,7 +195,7 @@ public struct LiveScreen: View {
             message(title: "The model could not be loaded", detail: reason, isError: true)
             buttons(quiet: nil, primary: ("Try again", actions.retry))
         case .sampleMode:
-            spotlightRow
+            rail
             sampleStrip
             buttons(quiet: nil, primary: ("Use camera", actions.useCamera))
         }
@@ -170,19 +247,8 @@ public struct LiveScreen: View {
         }
     }
 
-    private var spotlightRow: some View {
-        HStack(spacing: Tokens.Space.s) {
-            ColorMapLegend()
-                .frame(width: 44, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(content.spotlightName.map { "Spotlight: \($0)" } ?? "Spotlight")
-                    .font(Tokens.TypeScale.label).foreground(Palette.primaryText)
-                Text("The strongest feature in this frame")
-                    .font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
+    private var rail: some View {
+        RailView(slots: content.rail, spotlightFeature: content.spotlightFeature, onSelect: actions.toggleSpotlight, onOpenDetail: actions.openFeature)
     }
 
     private var sampleStrip: some View {
@@ -206,14 +272,8 @@ public struct LiveScreen: View {
     }
 }
 
-/// The Spotlight colour map as a small legend bar.
-struct ColorMapLegend: View {
-    var body: some View {
-        let colors = stride(from: Float(0), through: 1, by: 0.125).map { value -> Color in
-            let rgb = Tokens.spotlightColorMap.color(at: value)
-            return Color(red: Double(rgb.x), green: Double(rgb.y), blue: Double(rgb.z))
-        }
-        Capsule().fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-            .accessibilityHidden(true)
-    }
+/// Where the analysed square sits, so the inspector can start just below it.
+struct AnalysedSquareKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
 }
