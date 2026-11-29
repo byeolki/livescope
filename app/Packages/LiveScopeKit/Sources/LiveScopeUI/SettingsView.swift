@@ -18,10 +18,51 @@ public struct AboutInfo: Equatable, Sendable {
     }
 }
 
+/// Credits of one bundled sample photo, from `SamplePhotos/attributions.json` (written by
+/// scripts/fetch-sample-photos.sh from the gallery's ATTRIBUTION.md).
+public struct SamplePhotoCredit: Codable, Equatable, Sendable {
+    public let file: String
+    public let photo: String
+    public let imageID: String
+    public let author: String
+    public let authorURL: String
+    public let originalURL: String
+    public let license: String
+    public let licenseURL: String
+    public let changes: String
+
+    public init(
+        file: String, photo: String, imageID: String, author: String, authorURL: String, originalURL: String, license: String,
+        licenseURL: String, changes: String
+    ) {
+        self.file = file
+        self.photo = photo
+        self.imageID = imageID
+        self.author = author
+        self.authorURL = authorURL
+        self.originalURL = originalURL
+        self.license = license
+        self.licenseURL = licenseURL
+        self.changes = changes
+    }
+
+    /// The credits beside the bundled sample photos; empty when no photos (or no credits file) are bundled.
+    public static func load(from samplePhotoDirectory: URL) -> [SamplePhotoCredit] {
+        guard let data = try? Data(contentsOf: samplePhotoDirectory.appending(path: "attributions.json")) else { return [] }
+        return (try? JSONDecoder().decode([SamplePhotoCredit].self, from: data)) ?? []
+    }
+
+    /// The About line: author with link, original, licence with link, and what was changed.
+    public var text: String {
+        "\(author) (\(authorURL)); original: \(originalURL); \(license) (\(licenseURL)); modified: \(changes)"
+    }
+}
+
 /// S6 Settings and About (01 section 7).
 public struct SettingsView: View {
     let settings: AppSettings
     let about: AboutInfo?
+    let samplePhotoCredits: [SamplePhotoCredit]
     let isDebugBuild: Bool
     var onChange: (AppSettings) -> Void = { _ in }
     var onShowIntro: () -> Void = {}
@@ -31,11 +72,13 @@ public struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
 
     public init(
-        settings: AppSettings, about: AboutInfo?, isDebugBuild: Bool, onChange: @escaping (AppSettings) -> Void = { _ in },
-        onShowIntro: @escaping () -> Void = {}, onShowPhotoCredits: @escaping () -> Void = {}, onClose: @escaping () -> Void = {}
+        settings: AppSettings, about: AboutInfo?, samplePhotoCredits: [SamplePhotoCredit] = [], isDebugBuild: Bool,
+        onChange: @escaping (AppSettings) -> Void = { _ in }, onShowIntro: @escaping () -> Void = {},
+        onShowPhotoCredits: @escaping () -> Void = {}, onClose: @escaping () -> Void = {}
     ) {
         self.settings = settings
         self.about = about
+        self.samplePhotoCredits = samplePhotoCredits
         self.isDebugBuild = isDebugBuild
         self.onChange = onChange
         self.onShowIntro = onShowIntro
@@ -103,7 +146,7 @@ public struct SettingsView: View {
                 }
                 QuietButton(title: "Show intro again", action: onShowIntro)
             }
-            AboutSection(about: about, onShowPhotoCredits: onShowPhotoCredits)
+            AboutSection(about: about, samplePhotoCredits: samplePhotoCredits, onShowPhotoCredits: onShowPhotoCredits)
         }
         .padding(.bottom, Tokens.Space.l)
     }
@@ -125,6 +168,8 @@ public struct SettingsView: View {
 /// About (01 S6): what LiveScope is, one diagram, credits from 12-licensing, photo credits, build info.
 public struct AboutSection: View {
     let about: AboutInfo?
+    /// Shown only when sample photos are bundled.
+    var samplePhotoCredits: [SamplePhotoCredit] = []
     var onShowPhotoCredits: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -167,6 +212,16 @@ public struct AboutSection: View {
                     Text(credit.detail).font(Tokens.TypeScale.caption).foreground(Palette.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
+            }
+            if !samplePhotoCredits.isEmpty {
+                Text("Sample photos (Open Images V7)").font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                    .padding(.top, Tokens.Space.xxs)
+                ForEach(Array(samplePhotoCredits.enumerated()), id: \.element.file) { index, credit in
+                    Text(verbatim: "\(index + 1). \(credit.photo): \(credit.text)")
+                        .font(Tokens.TypeScale.caption).foreground(Palette.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
             }
             Button(action: onShowPhotoCredits) {
                 HStack {

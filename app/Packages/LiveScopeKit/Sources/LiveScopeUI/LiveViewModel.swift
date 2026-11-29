@@ -185,6 +185,8 @@ public final class LiveViewModel {
 
     public var attributions: [CatalogBundle.Attribution] { models?.catalogBundle.attributions ?? [] }
 
+    public var samplePhotoCredits: [SamplePhotoCredit] { configuration.samplePhotoCredits }
+
     /// Debug-only settings (stabilisation Off) show in debug builds.
     public var isDebugBuild: Bool { configuration.showsDebugCounters }
 

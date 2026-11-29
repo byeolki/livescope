@@ -6,6 +6,8 @@ import LiveScopeEngine
 public struct LaunchConfiguration: Sendable {
     public var modelURLs: ModelURLs
     public var samplePhotoURLs: [URL]
+    /// Credits of the bundled sample photos (About); empty when none are bundled.
+    public var samplePhotoCredits: [SamplePhotoCredit] = []
     /// The recorded fixture analysis that `-livescopeState` screens show.
     public var fixtureAnalysisURL: URL?
     /// The catalog the fixture analysis was recorded with (the stub's), bundled apart from the app's catalog.
@@ -55,6 +57,7 @@ public struct LaunchConfiguration: Sendable {
             fixtureAnalysisURL: resources.appending(path: "frame-analysis.json"),
             fixtureCatalogDirectory: resources.appending(path: "StubCatalog"), showsHUD: showsHUD,
             launchState: launchState(from: arguments), scenario: CaptureScenario(arguments: arguments))
+        if !photos.isEmpty { configuration.samplePhotoCredits = SamplePhotoCredit.load(from: resources.appending(path: "SamplePhotos")) }
         configuration.fault = LaunchFault(arguments: arguments)
         configuration.resetsSettings = arguments.contains("-livescopeResetSettings")
         let missing = resources.appending(path: "missing-for-qa")

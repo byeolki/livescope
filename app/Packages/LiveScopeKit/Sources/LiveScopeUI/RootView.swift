@@ -50,7 +50,7 @@ public struct RootView: View {
             }
         case .settings:
             SettingsView(
-                settings: model.settings, about: model.aboutInfo, isDebugBuild: model.isDebugBuild,
+                settings: model.settings, about: model.aboutInfo, samplePhotoCredits: model.samplePhotoCredits, isDebugBuild: model.isDebugBuild,
                 onChange: { model.updateSettings($0) }, onShowIntro: { model.showIntroAgain() },
                 onShowPhotoCredits: { model.sheet = .photoCredits }, onClose: { model.sheet = nil })
         case .photoCredits:
