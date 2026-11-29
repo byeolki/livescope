@@ -18,6 +18,11 @@ public final class LiveViewModel {
     public private(set) var frame: FrameSurface = .none
     /// The sheet over S1: the browser (S3, which pushes S4) or S4 on its own.
     public var sheet: LiveSheet?
+    /// S6 settings, persisted.
+    public private(set) var settings: AppSettings
+    /// S0's still: the sample photo or fixture frame with its Map overlay, rendered once.
+    public private(set) var introStill: CGImage?
+    private static let settingsKey = "livescope.settings"
 
     private static let logger = Logger(subsystem: "me.byeolki.livescope", category: "live")
     private static let hudInterval: Double = 0.5
@@ -57,6 +62,8 @@ public final class LiveViewModel {
         self.configuration = configuration
         samples = SamplePhotoSource(photoURLs: configuration.samplePhotoURLs)
         content = LiveScreenContent(phase: .awaitingStart)
+        settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(AppSettings.self, from: $0) }
+            ?? AppSettings(isDebugBuild: configuration.showsHUD)
         do {
             renderer = try LiveFrameRenderer(colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
         } catch {
@@ -84,8 +91,90 @@ public final class LiveViewModel {
             return
         }
         observeThermalState()
-        if CameraSource.authorizationStatus == .authorized { startCamera() }
+        switch LaunchFlow.initialScreen(hasSeenIntro: settings.hasSeenIntro, access: Self.cameraAccess) {
+        case .intro: showIntro()
+        case .live: startCamera()
+        case .awaitingStart: content.phase = .awaitingStart
+        case .cameraDenied: content.phase = .cameraDenied
+        }
     }
+
+    private static var cameraAccess: CameraAccess {
+        switch CameraSource.authorizationStatus {
+        case .authorized: .authorized
+        case .notDetermined: .notDetermined
+        default: .denied
+        }
+    }
+
+    private func showIntro() {
+        content.phase = .intro
+        if introStill == nil { introStill = renderIntroStill() }
+    }
+
+    /// The fixture frame with its Map overlay; replaced by an owner photo once the sample set is final.
+    private func renderIntroStill() -> CGImage? {
+        guard let fixture = FixtureContent.load(
+            analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.fixtureAnalysisURL?.deletingLastPathComponent().appending(path: "frame.jpg"),
+            catalogDirectory: configuration.fixtureCatalogDirectory),
+              let renderer = try? OffscreenFrameRenderer(
+                pixelSize: CGSize(width: 720, height: 720), colorMap: Tokens.spotlightColorMap, mapPalette: Tokens.mapPaletteRGB)
+        else { return nil }
+        return try? renderer.makeImage(FrameContent(pixelBuffer: fixture.frame.pixelBuffer, map: fixture.map))
+    }
+
+    /// S6 changes apply at once and persist.
+    public func updateSettings(_ next: AppSettings) {
+        let previous = settings
+        settings = next
+        if let data = try? JSONEncoder().encode(next) { UserDefaults.standard.set(data, forKey: Self.settingsKey) }
+        if !next.showsHUD { content.statistics = nil }
+        if next.showsUnlabelled != previous.showsUnlabelled || next.isStabilisationOff != previous.isStabilisationOff, let models {
+            presenter = makePresenter(models)
+            if let inspection = content.inspection { inspect(inspection.patch) }
+        }
+        if next.overlayStrength != previous.overlayStrength { redrawOverlay(crossFade: false) }
+    }
+
+    /// "Show intro again" (S6).
+    public func showIntroAgain() {
+        sheet = nil
+        var next = settings
+        next.hasSeenIntro = false
+        updateSettings(next)
+        wantsCamera = false
+        Task { await camera.stop() }
+        showIntro()
+    }
+
+    private func makePresenter(_ models: ModelSet) -> RailPresenter {
+        var presenter = RailPresenter(
+            bundle: models.catalogBundle, layout: models.contract.layout, showUnlabelled: settings.showsUnlabelled,
+            parameters: settings.isStabilisationOff ? .off : .tuned)
+        presenter.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
+        return presenter
+    }
+
+    private func markIntroSeen() {
+        guard !settings.hasSeenIntro else { return }
+        var next = settings
+        next.hasSeenIntro = true
+        updateSettings(next)
+    }
+
+    /// Build facts for About.
+    public var aboutInfo: AboutInfo? {
+        guard let models else { return nil }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+        return AboutInfo(
+            contract: expectedContractVersion, saeID: models.contract.saeID, layer: models.contract.layer, appVersion: version,
+            photoCreditCount: models.catalogBundle.attributions.count)
+    }
+
+    public var attributions: [CatalogBundle.Attribution] { models?.catalogBundle.attributions ?? [] }
+
+    /// Debug-only settings (stabilisation Off) show in debug builds.
+    public var isDebugBuild: Bool { configuration.showsDebugCounters }
 
     /// Scene went to the background: stop the session; it restarts on `resume()`.
     public func suspend() {
@@ -112,6 +201,7 @@ public final class LiveViewModel {
         actions.resume = { [weak self] in self?.resumeLive() }
         actions.setLevel = { [weak self] level in self?.setLevel(level) }
         actions.openBrowser = { [weak self] in self?.sheet = .browser }
+        actions.openAppSettings = { [weak self] in self?.sheet = .settings }
         actions.openFeature = { [weak self] feature in self?.sheet = .detail(feature) }
         actions.ablate = { [weak self] feature in self?.openCausal(feature) }
         actions.closeCausal = { [weak self] in self?.closeCausal() }
@@ -120,14 +210,23 @@ public final class LiveViewModel {
         return actions
     }
 
+    /// "Start microscope" (S0, S1): the camera prompt appears only here (01 F1, house-style 11).
     public func startCamera() {
+        markIntroSeen()
         wantsCamera = true
+        if content.phase == .intro { content.phase = models == nil ? .loadingModel(step: .visionModel, isFirstLaunch: true) : .live }
         Task {
-            if CameraSource.authorizationStatus == .notDetermined {
+            switch LaunchFlow.start(access: Self.cameraAccess) {
+            case .showDenied:
+                content.phase = .cameraDenied
+                return
+            case .requestAccess:
                 guard await CameraSource.requestAccess() else {
                     content.phase = .cameraDenied
                     return
                 }
+            case .startCamera:
+                break
             }
             observeCameraStatus()
             startFrameLoop(source: camera)
@@ -136,6 +235,7 @@ public final class LiveViewModel {
     }
 
     private func enterSampleMode() {
+        markIntroSeen()
         wantsCamera = false
         Task { await camera.stop() }
         content.phase = .sampleMode
@@ -150,7 +250,7 @@ public final class LiveViewModel {
             Task { await engine?.setFrozen(true) }
             Self.freezeFeedback()
         }
-        let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: false)
+        let rows = InspectorRows.make(frame: analysis.frame, patch: patch, level: level, catalog: presenter.catalog, showUnlabelled: settings.showsUnlabelled)
         content.inspection = Inspection(
             patch: patch, gridSide: content.gridSide, level: level,
             rows: rows.map { Inspection.Row(row: $0, crops: presenter.images.thumbnails(feature: $0.feature, limit: Inspection.cropsPerRow)) },
@@ -339,12 +439,17 @@ public final class LiveViewModel {
     }
 
     /// Redraws the frame on screen with the current rail and mode, cross-fading the overlay.
-    private func redrawOverlay() {
+    private func redrawOverlay(crossFade: Bool = true) {
         guard let analysis = latestAnalysis, let frame = latestFrame, let presenter, let models else { return }
         let overlay = presenter.overlay(side: models.contract.grid.side, spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
-        renderer?.render(
-            FrameContent(pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map),
-            crossFadeDuration: LevelMotion.overlayDuration(reduceMotion: Self.isReduceMotionEnabled))
+        let next = FrameContent(
+            pixelBuffer: frame.pixelBuffer, isMirrored: frame.isMirroredForDisplay, spotlight: overlay.spotlight, map: overlay.map,
+            overlayStrength: Float(settings.overlayStrength))
+        if crossFade {
+            renderer?.render(next, crossFadeDuration: LevelMotion.overlayDuration(reduceMotion: Self.isReduceMotionEnabled))
+        } else {
+            renderer?.render(next)
+        }
     }
 
     private static var isReduceMotionEnabled: Bool {
@@ -375,7 +480,7 @@ public final class LiveViewModel {
                 UserDefaults.standard.set(true, forKey: Self.firstLaunchKey)
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
-                presenter = RailPresenter(bundle: loaded.catalogBundle, layout: loaded.contract.layout)
+                presenter = makePresenter(loaded)
                 causalEngine = Self.makeCausalEngine(loaded, catalogDirectory: urls.catalogDirectory)
                 content.gridSide = loaded.contract.grid.side
                 content.isInterimCatalog = loaded.catalog.interim
@@ -424,7 +529,7 @@ public final class LiveViewModel {
             spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
         renderer?.render(FrameContent(
             pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay,
-            spotlight: overlay.spotlight, map: overlay.map))
+            spotlight: overlay.spotlight, map: overlay.map, overlayStrength: Float(settings.overlayStrength)))
         if content.phase != .sampleMode, content.phase != .live { content.phase = .live }
         updateRail(&presenter)
         self.presenter = presenter
@@ -492,7 +597,7 @@ public final class LiveViewModel {
     }
 
     private func updateHUD(_ statistics: EngineStatistics) {
-        guard configuration.showsHUD else { return }
+        guard settings.showsHUD else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastHUDUpdate >= Self.hudInterval || content.statistics == nil else { return }
         lastHUDUpdate = now
@@ -540,6 +645,15 @@ public final class LiveViewModel {
 
     /// `-livescopeState`: shows a state with the recorded fixture frame and analysis, no models or camera.
     private func showFixture(_ state: ScreenState) {
+        switch state {
+        case .introDefault:
+            showIntro()
+            return
+        case .settingsDefault:
+            sheet = .settings
+        default:
+            break
+        }
         let fixture = FixtureContent.load(
             analysisURL: configuration.fixtureAnalysisURL, photoURL: configuration.samplePhotoURLs.first,
             catalogDirectory: configuration.fixtureCatalogDirectory)

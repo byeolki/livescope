@@ -5,7 +5,9 @@ import LiveScopeRender
 
 /// The S1 phases built in w1 (01 section 7), plus the pre-start bridge until S0 arrives in w2.
 public enum LivePhase: Equatable, Sendable {
-    /// Camera permission not asked yet; replaced by S0 Intro in w2 (no prompt before "Start microscope").
+    /// S0 Intro: first launch, or "Show intro again" (no prompt before "Start microscope").
+    case intro
+    /// Intro seen but the camera never asked (the person chose sample photos first): S1 waits for Start.
     case awaitingStart
     case loadingModel(step: ModelSet.Step, isFirstLaunch: Bool)
     case live
@@ -17,6 +19,7 @@ public enum LivePhase: Equatable, Sendable {
     /// The snapshot state this phase renders, if it is one of the enumerated states.
     public var screenState: ScreenState? {
         switch self {
+        case .intro: .introDefault
         case .awaitingStart: nil
         case .loadingModel: .liveLoadingModel
         case .live: .liveLive
@@ -98,6 +101,8 @@ public struct LiveScreenActions {
     public var setLevel: (MatryoshkaLevel) -> Void = { _ in }
     /// The browse button: open S3.
     public var openBrowser: () -> Void = {}
+    /// The gear button: open S6 (not the system Settings app, which `openSettings` opens for camera access).
+    public var openAppSettings: () -> Void = {}
     /// "Ablate" on an S2 row (frozen) or in S4 (live): open S5 for this feature.
     public var ablate: (Int) -> Void = { _ in }
     /// S5 back: return to where S5 was opened from.

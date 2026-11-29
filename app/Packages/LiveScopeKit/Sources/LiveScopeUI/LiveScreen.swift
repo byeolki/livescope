@@ -133,7 +133,7 @@ public struct LiveScreen: View {
         case .cameraDenied: "video.slash"
         case .cameraUnavailable: "video.slash"
         case .modelError: "exclamationmark.triangle"
-        case .awaitingStart, .loadingModel, .live, .sampleMode: nil
+        case .intro, .awaitingStart, .loadingModel, .live, .sampleMode: nil
         }
     }
 
@@ -150,6 +150,7 @@ public struct LiveScreen: View {
                     if content.phase == .live {
                         topBarButton("photo.on.rectangle", label: "Sample photos", action: actions.trySamplePhotos)
                     }
+                    topBarButton("gearshape", label: "Settings", action: actions.openAppSettings)
                 }
                 .background(Capsule().fill(Palette.overCamera))
             }
@@ -183,6 +184,8 @@ public struct LiveScreen: View {
     @ViewBuilder
     private var phasePanelBody: some View {
         switch content.phase {
+        case .intro:
+            EmptyView()
         case .awaitingStart:
             message(title: "See what a vision model sees", detail: "LiveScope runs a vision model on this phone and shows the features it uses, patch by patch.")
             buttons(quiet: ("Try sample photos", actions.trySamplePhotos), primary: ("Start microscope", actions.startCamera))

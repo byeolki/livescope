@@ -12,8 +12,15 @@ public struct RootView: View {
 
     public var body: some View {
         GeometryReader { proxy in
-            LiveScreen(content: model.content, frame: model.frame, actions: actions, insets: proxy.safeAreaInsets)
-                .ignoresSafeArea()
+            if model.content.phase == .intro {
+                IntroView(
+                    still: model.introStill, onStart: { model.startCamera() }, onTrySamples: { actions.trySamplePhotos() },
+                    insets: proxy.safeAreaInsets)
+                    .ignoresSafeArea()
+            } else {
+                LiveScreen(content: model.content, frame: model.frame, actions: actions, insets: proxy.safeAreaInsets)
+                    .ignoresSafeArea()
+            }
         }
         .sheet(item: Binding(get: { model.sheet }, set: { model.sheet = $0 })) { sheet in
             sheetContent(sheet)
@@ -40,6 +47,13 @@ public struct RootView: View {
                     detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
                     onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) }, onClose: { model.sheet = nil })
             }
+        case .settings:
+            SettingsView(
+                settings: model.settings, about: model.aboutInfo, isDebugBuild: model.isDebugBuild,
+                onChange: { model.updateSettings($0) }, onShowIntro: { model.showIntroAgain() },
+                onShowPhotoCredits: { model.sheet = .photoCredits }, onClose: { model.sheet = nil })
+        case .photoCredits:
+            PhotoCreditsView(attributions: model.attributions, onClose: { model.sheet = nil })
         case .causalPicker:
             CausalFeaturePicker(candidates: model.causalCandidates, onSelect: { model.openCausal($0) }, onClose: { model.sheet = nil })
                 .presentationDetents([.medium])
