@@ -64,6 +64,11 @@ public enum Tokens {
         public static let maxLabelCharacters = 28
     }
 
+    public enum Layout {
+        /// The panel's readable width on wide screens (iPad); phones use their full width.
+        public static let panelMaxWidth: CGFloat = 600
+    }
+
     public enum Control {
         public static let minimumTapTarget: CGFloat = 44
         public static let capsuleHeight: CGFloat = 36
