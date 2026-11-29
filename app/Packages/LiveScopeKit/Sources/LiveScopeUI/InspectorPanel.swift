@@ -170,8 +170,10 @@ struct InspectorRowView: View {
                 }
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
                     HStack(spacing: Tokens.Space.xxs + 2) {
+                        // Two lines before an ellipsis: narrow phones and larger text keep the whole label.
                         Text(row.row.name).font(Tokens.TypeScale.label)
-                            .foreground(row.row.isLabelShown ? Palette.primaryText : Palette.secondaryText).lineLimit(1)
+                            .foreground(row.row.isLabelShown ? Palette.primaryText : Palette.secondaryText).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(String(format: "%.2f", row.row.strength)).font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                     }

@@ -204,6 +204,7 @@ struct SectionHeader: View {
         Text(title.uppercased())
             .font(Tokens.TypeScale.groupHeader)
             .tracking(Tokens.TypeScale.monoTracking)
+            .fixedSize(horizontal: false, vertical: true)
             .foreground(Palette.secondaryText)
             .accessibilityAddTraits(.isHeader)
     }

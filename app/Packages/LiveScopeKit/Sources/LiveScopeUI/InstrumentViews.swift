@@ -219,7 +219,7 @@ struct PrimaryButton: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.xs) {
                 if let systemImage { Image(systemName: systemImage) }
-                Text(title)
+                Text(title).fixedSize(horizontal: false, vertical: true)
             }
             .font(Tokens.TypeScale.headline)
             .foregroundStyle(Palette.onPrimaryFill)
