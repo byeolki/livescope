@@ -66,3 +66,17 @@ public struct LaunchConfiguration: Sendable {
         return configuration
     }
 }
+
+/// The S1 `modelError` reason in words.
+enum ModelLoadFailure {
+    /// Names what the bundle lacks when a model or the catalog is missing (the raw Core ML error is a long file
+    /// path); otherwise the error's own description, such as a contract mismatch.
+    static func reason(for error: any Error, urls: ModelURLs) -> String {
+        let parts = [("vision model", urls.encoder), ("feature model", urls.topk), ("readout model", urls.tail), ("feature catalog", urls.catalogDirectory)]
+        let missing = parts.filter { !FileManager.default.fileExists(atPath: $0.1.path) }.map(\.0)
+        if !missing.isEmpty {
+            return "This build of LiveScope is missing its \(missing.joined(separator: " and ")). Reinstall the app."
+        }
+        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+    }
+}

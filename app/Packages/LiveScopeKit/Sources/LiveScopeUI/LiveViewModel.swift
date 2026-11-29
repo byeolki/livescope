@@ -546,7 +546,7 @@ public final class LiveViewModel {
                 return
             } catch {
                 Self.logger.error("model load failed: \(String(describing: error), privacy: .public)")
-                content.phase = .modelError(reason: String(describing: error))
+                content.phase = .modelError(reason: ModelLoadFailure.reason(for: error, urls: urls))
                 // QA capture of S3 `catalogMissing`: no frame is ever analysed, so open the browser here.
                 if pendingScenario?.state == .browserCatalogMissing { sheet = .browser }
             }
