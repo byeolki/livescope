@@ -1,0 +1,9 @@
+node_modules/
+out/
+public/footage/
+public/shots/
+public/gallery/
+*.mp4
+*.mov
+public/fonts/
+public/stills/
