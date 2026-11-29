@@ -235,26 +235,65 @@ final class DemoSceneTests: XCTestCase {
         sleep(2)
     }
 
+    /// The Fine rail's "dog nose" (the gallery's #4432), reached as a person would: spotlight it from the rail,
+    /// tap its strongest patch, and Ablate it in the inspector's Fine group. Logs the readout for the clip's JSON.
     @MainActor
-    func testScene3AblationFrozen() {
+    func testScene3AblationFrozen() throws {
         let app = launchOnDog()
-        tapDogNose(app)
-        sleep(2)
-        ablateButton(app, named: "dog nose").tap()
+        try ablateFineDogNose(app)
         let rows = app.descendants(matching: .any).matching(identifier: "readoutRow")
         waitUntil(rows.matching(NSPredicate(format: "label CONTAINS 'top class change'")).count == 2, timeout: EndToEndTests.modelTimeout)
+        print("SCENE3|header|\(app.descendants(matching: .any)["causalHeader"].label)")
+        for (index, element) in rows.allElementsBoundByIndex.enumerated() { print("SCENE3|row\(index)|\(element.label)") }
         sleep(5)
     }
 
     @MainActor
-    func testScene4GoLive() {
-        let app = launchOnDog(";state=S5-frozen;feature=dog nose")
+    func testScene4GoLive() throws {
+        let app = launchOnDog()
+        try ablateFineDogNose(app)
         XCTAssertTrue(app.buttons["Go live"].waitForExistence(timeout: 20))
+        let rows = app.descendants(matching: .any).matching(identifier: "readoutRow")
+        waitUntil(rows.matching(NSPredicate(format: "label CONTAINS 'top class change'")).count == 2, timeout: EndToEndTests.modelTimeout)
         sleep(3)
         app.buttons["Go live"].tap()
         sleep(4)
         app.buttons["Freeze"].tap()
         sleep(3)
+    }
+
+    /// Rail "dog nose" -> its strongest patch -> Ablate in the inspector's FINE group (S5 frozen on #4432).
+    @MainActor
+    private func ablateFineDogNose(_ app: XCUIApplication) throws {
+        let railDogNose = railItems(app).matching(NSPredicate(format: "label BEGINSWITH 'Feature, dog nose,'")).firstMatch
+        XCTAssertTrue(railDogNose.waitForExistence(timeout: 10))
+        railDogNose.tap()
+        let callout = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Strongest at patch '")).firstMatch
+        XCTAssertTrue(callout.waitForExistence(timeout: 10))
+        sleep(2)
+        let calloutLabel = callout.label
+        let patch = Int(calloutLabel.dropFirst("Strongest at patch ".count).prefix { $0.isNumber }) ?? 0
+        XCTAssertGreaterThan(patch, 0)
+        let row = (patch - 1) / 16, column = (patch - 1) % 16
+        cameraImage(app).coordinate(withNormalizedOffset: CGVector(dx: (Double(column) + 0.5) / 16, dy: (Double(row) + 0.5) / 16)).tap()
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+        sleep(2)
+        // The inspector's "FINE · 8K" group header (the level scale's own "FINE" is not a section).
+        let fineHeader = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'FINE ·'")).firstMatch
+        let dogNoseAblates = app.buttons.matching(NSPredicate(format: "label == 'Ablate dog nose'"))
+        var fineAblate: XCUIElement?
+        for _ in 0..<8 {
+            if fineHeader.exists {
+                fineAblate = dogNoseAblates.allElementsBoundByIndex
+                    .filter { $0.isHittable && $0.frame.minY > fineHeader.frame.minY }
+                    .min { $0.frame.minY < $1.frame.minY }
+            }
+            if fineAblate != nil { break }
+            app.scrollViews.firstMatch.swipeUp()
+        }
+        let ablate = try XCTUnwrap(fineAblate, "dog nose in the Fine group")
+        sleep(1)
+        ablate.tap()
     }
 
     @MainActor
