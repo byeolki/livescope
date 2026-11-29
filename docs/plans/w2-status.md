@@ -55,7 +55,7 @@ Suites: 109 kit + 19 snapshot tests pass on macOS and the iOS Simulator.
 - ADR-047 (SC9 by class attribution), ADR-048 (layer 11), ADR-049 (residual slot overflow accepted) on main.
 - SC9 re-run on the Mac (500 re-downloaded Open Images images, no rental): layer 11 share 0.986, median margin 0.143 (drop 0.155 vs control 0.001); layer 10 0.972 / 0.093. Pass. Report `docs/plans/livescope-sc9.report.md` on `work/ml`.
 - Slot overflow at 26/15/7 (Open Images): layer 11 G0 0.6%, G1 10.1%, G2 6.7%; accepted for now (ADR-049).
-- Signing: team K238X2NK58 is a free (Personal) team; signed iOS device build and team-signed Mac build succeed without installing or launching; provisioning expires 7 days after each install (current profile 12/6), so the owner re-runs `app/scripts/install-device.sh` at each device check.
+- Signing: team <owner team id> is a free (Personal) team; signed iOS device build and team-signed Mac build succeed without installing or launching; provisioning expires 7 days after each install (current profile 12/6), so the owner re-runs `app/scripts/install-device.sh` at each device check.
 - w3-app T1 (ablation, control, CausalEngine), T2 (S5), T3 (S0, S6), T5 (accessibility, size, contact sheets) done: SC10 allowlist empty, SC11 Release 94.2 MB; 129 + 29 tests pass. T1 readout matches the Core ML reference within 0.02 once the same input file is used.
 - Not merged yet: `work/ml` up to b859996, `work/app` up to 012c34f (needs the owner's approval).
 - Still the owner's: 12/2 device install (one command) and photos with expected classes; 12/5 SC5 review; 12/10 labelled review; second-Mac zip check; w3-app T4 tuning data and the 12/17 reinstall.

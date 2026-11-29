@@ -30,7 +30,7 @@ Setup details:
 | Time | Event |
 |-|-|
 | 00:27 | Instance created. |
-| 00:30 | SSH up. It needed the key registered on the account (`~/.ssh/sex`), not `id_ed25519`. Downloads started. uv env with torch 2.7.0+cu128 installed (sm_120 supported). |
+| 00:30 | SSH up. It needed the second SSH key registered on the vast.ai account, not the default one. Downloads started. uv env with torch 2.7.0+cu128 installed (sm_120 supported). |
 | 00:35 | Open Images R1 subset downloaded (5,497 of 5,500 images, 3 failures). vLLM 0.34.0 env ready. Qwen3-VL-8B-Instruct came from HF in 3 min. |
 | 00:35 | CUDA probe: exact BatchTopK 1.7 ms at B=4096 and 5.5 ms at B=8192; backbone to block 11 ran at 7.7k img/s in bf16. |
 | 00:40-00:54 | images.cocodataset.org served only ~5-7 MB/s to Korea, so 38 GB would have taken ~1.5 h. |

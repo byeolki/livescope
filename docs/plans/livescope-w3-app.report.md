@@ -5,7 +5,7 @@
 - Date: 2026-11-29
 - Status: **A (signing) done; T1, T2, T3 and T5 done.** T4 (stabiliser tuning) and T6 (capture build) need the owner's device data and were skipped as instructed. T1's readout acceptance passes against livescope-ml's Core ML reference for the same input file.
 
-## A. Signing (owner team K238X2NK58)
+## A. Signing (owner team <owner team id>)
 
 - `xcodebuild build -scheme LiveScope -configuration Debug -destination 'generic/platform=iOS' -allowProvisioningUpdates` succeeds:
   - signing identity "Apple Development", profile "iOS Team Provisioning Profile: me.byeolki.livescope.ios";
@@ -17,7 +17,7 @@
   - **Builds, installs and guides.** It builds for that exact iPhone with `-allowProvisioningUpdates` (which registers the device if needed), checks the bundle, installs, then prints the one-time "trust the developer" step and the numbered script.
   - **Default set:** without an argument it installs whatever is in `app/Artifacts`; the confirmed layer-11 set is installed now.
   - Checked here: the refusal path. The install itself was not run, as instructed.
-- `scripts/build-mac.sh` builds `LiveScopeMac` signed by the team (verified: `TeamIdentifier=K238X2NK58`, `codesign --verify --strict` passes, sandbox + camera entitlements, no network entitlement) and only prints the launch command.
+- `scripts/build-mac.sh` builds `LiveScopeMac` signed by the team (verified: `TeamIdentifier=<owner team id>`, `codesign --verify --strict` passes, sandbox + camera entitlements, no network entitlement) and only prints the launch command.
 - New helper `scripts/signing-team.sh` reads the team from the gitignored xcconfig and fails with the fix if it is missing.
 - What the owner must do on 12/2: connect and unlock the iPhone, trust this Mac, turn on Developer Mode if asked, run `app/scripts/install-device.sh`, and the first time trust the developer under Settings > General > VPN & Device Management.
 

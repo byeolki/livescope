@@ -146,6 +146,7 @@ Layout (iPhone portrait, visual v2, ADR-050): the capture screen is always dark.
 - Colour: the Map palette is 5 fixed, desaturated, colour-blind-checked hues assigned to rail slots (slot colour stays with the feature while it stays in the rail). Colour is never the only cue: the selected strip also has the amber index, and the inspector names features by label. Text contrast on panels and glass is at least 4.5:1 (worst measured 5.42:1, glass over a white photo).
 - Instrument language across S2-S5: SF Mono small-caps section headers, a 16x16 dot mini-map of where a feature fires, before/after bars with mono numerals and the delta in amber (S5), "ABLATE" as a hairline-bordered mono capsule.
 - Text: labels are short noun phrases, max 28 characters, truncated with an ellipsis; full label in S4.
+- Dynamic Type (QA 2026-11-29): sheets (S3, S4, S6) support every size up to AX5; the capture screens (S0, S1 with the S2 panel, S5) cap at xxxLarge so the image, rail and controls stay on one screen, as on camera apps. Raising the cap would need a different rail layout.
 - Accessibility: VoiceOver reads the rail as "Feature, <label>, strength <n> percent"; the image area has a hint "Double-tap to inspect the centre patch". The rotor patch cursor is a Tier A cut.
 
 ## 9. Mac webcam app (summary)
