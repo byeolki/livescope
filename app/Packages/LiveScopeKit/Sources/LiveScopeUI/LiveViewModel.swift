@@ -558,7 +558,8 @@ public final class LiveViewModel {
     }
 
     private func showLoading(step: ModelSet.Step, isFirstLaunch: Bool) {
-        guard models == nil, case .loadingModel = content.phase else { return }
+        // Progress from a cancelled load (replaced by a newer one) is stale.
+        guard loadTask?.isCancelled != true, models == nil, case .loadingModel = content.phase else { return }
         content.phase = .loadingModel(step: step, isFirstLaunch: isFirstLaunch)
     }
 
