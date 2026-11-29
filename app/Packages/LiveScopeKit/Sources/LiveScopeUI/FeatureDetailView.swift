@@ -75,7 +75,7 @@ public struct FeatureDetailView: View {
                 ScrollView { bodyContent }
             }
             HStack {
-                QuietButton(title: "Ablate", action: onAblate)
+                AblateButton(action: onAblate)
                 Spacer()
                 PrimaryButton(title: "Find in camera", systemImage: "scope", action: onFindInCamera)
             }
@@ -114,8 +114,9 @@ public struct FeatureDetailView: View {
                     DotMiniMap(values: detail.firing, side: detail.gridSide, size: Tokens.Instrument.miniMapLarge, tint: Palette.primaryText.resolve(scheme))
                     VStack(alignment: .leading, spacing: 2) {
                         SectionHeader(title: "In this frame")
-                        Text("Fires in \(detail.firing.filter { $0 > 0 }.count) of \(detail.firing.count) patches")
-                            .font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                        (Text(verbatim: "\(detail.firing.filter { $0 > 0 }.count) / \(detail.firing.count)").font(Tokens.TypeScale.numericLabel)
+                            + Text(" patches fire").font(Tokens.TypeScale.label))
+                            .foreground(Palette.primaryText)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -136,24 +137,27 @@ public struct FeatureDetailView: View {
         .padding(.top, Tokens.Space.m)
     }
 
+    /// Up to 4 crops in one row near their native size (the catalog stores them at 80 px), so they stay sharp.
     private var cropGrid: some View {
-        let columns = [GridItem(.flexible(), spacing: Tokens.Space.xs), GridItem(.flexible(), spacing: Tokens.Space.xs)]
-        return LazyVGrid(columns: columns, spacing: Tokens.Space.xs) {
-            ForEach(Array(detail.crops.enumerated()), id: \.offset) { _, crop in
+        HStack(spacing: Tokens.Space.xs) {
+            ForEach(Array(detail.crops.prefix(FeatureDetailView.exampleCount).enumerated()), id: \.offset) { _, crop in
                 Image(decorative: crop, scale: 1).resizable().interpolation(.medium)
-                    .aspectRatio(1, contentMode: .fit)
+                    .frame(width: Tokens.Instrument.exampleCrop, height: Tokens.Instrument.exampleCrop)
                     .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous).strokeBorder(Palette.thumbnailEdge, lineWidth: 0.5))
             }
         }
-        .accessibilityLabel("\(detail.crops.count) example crops")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(min(detail.crops.count, FeatureDetailView.exampleCount)) example crops")
     }
+
+    static let exampleCount = 4
 
     private func stat(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(name).font(Tokens.TypeScale.label).foreground(Palette.secondaryText)
             Spacer()
-            Text(value).font(Tokens.TypeScale.numeric).foreground(Palette.primaryText).multilineTextAlignment(.trailing)
+            Text(value).font(Tokens.TypeScale.numericLabel).foreground(Palette.primaryText).multilineTextAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }

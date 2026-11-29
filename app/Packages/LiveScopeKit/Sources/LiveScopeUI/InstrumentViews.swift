@@ -24,10 +24,14 @@ public struct SpotlightCallout: Equatable {
     var valueText: String { String(format: "%.2f", value) }
 }
 
-/// Corner brackets framing the analysed square, and a mono label anchored to its lower-left corner.
-struct AnalysedSquareMarks: View {
+/// Corner brackets framing the analysed square, a mono grid tag in its lower-left corner and an optional tag
+/// (the debug HUD) in its lower-right.
+struct AnalysedSquareMarks<Trailing: View>: View {
     let square: CGRect
     let caption: String
+    @ViewBuilder var trailing: Trailing
+
+    private static var inset: CGFloat { Tokens.Instrument.bracketInset + Tokens.Space.xxs + 2 }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -36,18 +40,23 @@ struct AnalysedSquareMarks: View {
                 .shadow(color: .black.opacity(0.5), radius: 1)
                 .frame(width: square.width, height: square.height)
                 .offset(x: square.minX, y: square.minY)
-            Text(caption.uppercased())
-                .font(Tokens.TypeScale.numeric)
-                .tracking(Tokens.TypeScale.monoTracking)
-                .foregroundStyle(Palette.glassSecondaryText)
-                .padding(.horizontal, Tokens.Space.xxs + 2)
-                .padding(.vertical, 2)
-                .glassPanel(cornerRadius: 4)
-                .fixedSize()
-                .offset(x: square.minX + Tokens.Instrument.bracketInset, y: square.maxY - Tokens.Instrument.bracketInset - 22)
+            HStack(alignment: .bottom) {
+                Text(caption.uppercased())
+                    .font(Tokens.TypeScale.numeric)
+                    .tracking(Tokens.TypeScale.monoTracking)
+                    .foregroundStyle(Palette.glassSecondaryText)
+                    .padding(.horizontal, Tokens.Space.xxs + 2)
+                    .padding(.vertical, 2)
+                    .glassPanel(cornerRadius: 4)
+                    .fixedSize()
+                    .accessibilityHidden(true)
+                Spacer(minLength: Tokens.Space.xs)
+                trailing
+            }
+            .frame(width: max(square.width - 2 * Self.inset, 0), height: max(square.height - 2 * Self.inset, 0), alignment: .bottom)
+            .offset(x: square.minX + Self.inset, y: square.minY + Self.inset)
         }
         .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
@@ -186,12 +195,12 @@ struct ShutterButton: View {
     }
 }
 
-/// The one filled action of a view, in the accent.
+/// The one filled action of a screen: the amber accent with near-black text in both appearances, at the
+/// standard 44 pt control height.
 struct PrimaryButton: View {
     let title: String
     var systemImage: String?
     var action: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
@@ -200,13 +209,37 @@ struct PrimaryButton: View {
                 Text(title)
             }
             .font(Tokens.TypeScale.headline)
-            .foreground(Palette.onAccent)
-            .padding(.horizontal, Tokens.Space.l)
-            .frame(minHeight: Tokens.Control.minimumTapTarget)
-            .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.accent.resolve(scheme)))
+            .foregroundStyle(Palette.onPrimaryFill)
+            .padding(.horizontal, Tokens.Space.m)
+            .frame(height: Tokens.Control.minimumTapTarget)
+            .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.primaryFill))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "Ablate" as a control, not bare text (house-style 17): mono small caps in a hairline capsule, the same in S2
+/// rows and S4; the tap target stays 44 pt.
+struct AblateButton: View {
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            Text("ABLATE")
+                .font(Tokens.TypeScale.groupHeader)
+                .tracking(Tokens.TypeScale.monoTracking)
+                .foreground(Palette.primaryText)
+                .padding(.horizontal, Tokens.Space.s)
+                .frame(height: Tokens.Control.compactCapsule)
+                .overlay(Capsule().strokeBorder(Palette.secondaryText.resolve(scheme), lineWidth: Tokens.Instrument.hairline))
+                .fixedSize()
+                .frame(minWidth: Tokens.Control.minimumTapTarget, minHeight: Tokens.Control.minimumTapTarget)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ablate")
     }
 }
 

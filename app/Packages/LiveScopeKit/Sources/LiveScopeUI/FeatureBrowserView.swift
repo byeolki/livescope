@@ -69,10 +69,9 @@ public struct BrowserRowView: View {
             HStack(spacing: Tokens.Space.s) {
                 CatalogThumbnail(image: thumbnail, side: 36, fallbackTint: Tokens.mapPalette[row.level.group % Tokens.mapPalette.count])
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Tokens.Space.xxs + 2) {
-                        ConfidenceDot(isLabelShown: row.isLabelShown)
-                        Text(row.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText).lineLimit(1)
-                    }
+                    // An unchecked label is set in the secondary colour; VoiceOver says so in the hint.
+                    Text(row.name).font(Tokens.TypeScale.label).foreground(row.isLabelShown ? Palette.primaryText : Palette.secondaryText)
+                        .lineLimit(1)
                     Text(verbatim: "\(row.level.title.uppercased()) · #\(row.feature) · \(row.frequencyText)")
                         .font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                 }
@@ -86,6 +85,7 @@ public struct BrowserRowView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.name), \(row.level.title), \(row.frequencyText)")
+        .accessibilityHint(row.isLabelShown ? "" : "Label not checked")
     }
 }
 

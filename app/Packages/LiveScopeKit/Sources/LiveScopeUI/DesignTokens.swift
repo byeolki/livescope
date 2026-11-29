@@ -26,6 +26,8 @@ public enum Tokens {
         public static let groupHeader = scaled(11, .caption2, weight: .medium, design: .monospaced)
         /// Every live or measured number.
         public static let numeric = scaled(11, .caption2, weight: .regular, design: .monospaced)
+        /// Numbers set in a label-sized row, such as the S4 catalog stats.
+        public static let numericLabel = scaled(13, .footnote, weight: .regular, design: .monospaced)
         /// Numbers that lead a row, such as a readout's top-class probability.
         public static let numericLarge = scaled(20, .title3, weight: .light, design: .monospaced)
         /// The debug HUD line.
@@ -68,6 +70,8 @@ public enum Tokens {
         /// The circular shutter-style camera toggle.
         public static let shutter: CGFloat = 56
         public static let filmFrame: CGFloat = 48
+        /// The visible height of a compact capsule control (Ablate) inside its 44 pt tap target.
+        public static let compactCapsule: CGFloat = 26
     }
 
     /// Marks drawn on and around the analysed square.
@@ -79,6 +83,8 @@ public enum Tokens {
         /// Side of the 16 x 16 dot mini-map in S2-S5 rows.
         public static let miniMap: CGFloat = 30
         public static let miniMapLarge: CGFloat = 56
+        /// S4 example crops: about the catalog's 80 px crop size, 4 to a row.
+        public static let exampleCrop: CGFloat = 80
         /// Level scale: distance between stops and the height of a major tick.
         public static let scaleStop: CGFloat = 58
         public static let majorTick: CGFloat = 8
@@ -136,6 +142,10 @@ public enum Palette {
     /// The one accent, warm amber: the selected value or the primary action, nothing else. Darkened in light so
     /// text on white keeps AA contrast.
     public static let accent = SemanticColor(light: Color(red: 0.598, green: 0.338, blue: 0.0), dark: Color(red: 1.0, green: 0.70, blue: 0.27))
+    /// The filled primary action: the same amber in both appearances with near-black text (11.07:1), so it never
+    /// turns into the darker light-mode text accent.
+    public static let primaryFill = Color(red: 1.0, green: 0.70, blue: 0.27)
+    public static let onPrimaryFill = Color(red: 0.036, green: 0.040, blue: 0.046)
     public static let onAccent = SemanticColor(light: .white, dark: Color(red: 0.036, green: 0.040, blue: 0.046))
     /// Error text only.
     public static let error = SemanticColor(light: Color(red: 0.75, green: 0.13, blue: 0.13), dark: Color(red: 1.0, green: 0.45, blue: 0.42))

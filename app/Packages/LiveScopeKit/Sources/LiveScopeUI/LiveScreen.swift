@@ -19,9 +19,15 @@ public struct LiveScreen: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            cameraArea
-            panel
+        GeometryReader { proxy in
+            // The image is exactly the analysed square, right under the status bar; the panel starts directly under
+            // it and takes the rest, so no empty band separates them.
+            let side = min(proxy.size.width, max(proxy.size.height - insets.top, 0))
+            VStack(spacing: 0) {
+                Palette.cameraBackground.frame(height: insets.top)
+                cameraArea.frame(height: side)
+                panel.frame(maxHeight: .infinity, alignment: .top)
+            }
         }
         .background(Palette.page.dark)
         .overlayPreferenceValue(AnalysedSquareKey.self) { square in
@@ -57,7 +63,12 @@ public struct LiveScreen: View {
                     .anchorPreference(key: AnalysedSquareKey.self, value: .bounds) { $0 }
                     .allowsHitTesting(false)
                 if isInspectable || content.causal != nil {
-                    AnalysedSquareMarks(square: square, caption: "\(grid.side) × \(grid.side)")
+                    AnalysedSquareMarks(square: square, caption: "\(grid.side) × \(grid.side)") {
+                        // Debug only: one tiny line in the square's corner, opposite the grid tag.
+                        if let statistics = content.statistics {
+                            HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
+                        }
+                    }
                 }
                 if content.inspection == nil, let callout = content.callout {
                     SpotlightCalloutView(
@@ -98,13 +109,7 @@ public struct LiveScreen: View {
                 }
             }
             .padding(.horizontal, Tokens.Space.m)
-            .padding(.top, insets.top + Tokens.Space.xs)
-            // Debug only: one tiny line in the bottom corner, out of the way of the top bar and the callout.
-            if let statistics = content.statistics {
-                HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
-                    .padding(Tokens.Space.xs)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            }
+            .padding(.top, Tokens.Space.xs)
         }
         .clipped()
         .accessibilityElement(children: .contain)
@@ -169,7 +174,7 @@ public struct LiveScreen: View {
         .padding(.horizontal, Tokens.Space.m)
         .padding(.top, Tokens.Space.m)
         .padding(.bottom, insets.bottom + Tokens.Space.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.surface.dark)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline.dark).frame(height: Tokens.Instrument.hairline) }
     }

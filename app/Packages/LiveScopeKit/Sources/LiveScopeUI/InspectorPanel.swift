@@ -157,7 +157,7 @@ struct InspectorRowView: View {
         HStack(spacing: Tokens.Space.xs) {
             openButton
             // The row's two actions are sibling buttons: open S4, or ablate on this frozen frame (01 S2).
-            QuietButton(title: "Ablate", action: onAblate)
+            AblateButton(action: onAblate)
                 .accessibilityLabel("Ablate \(row.row.name)")
         }
     }
@@ -170,8 +170,8 @@ struct InspectorRowView: View {
                 }
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
                     HStack(spacing: Tokens.Space.xxs + 2) {
-                        ConfidenceDot(isLabelShown: row.row.isLabelShown)
-                        Text(row.row.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText).lineLimit(1)
+                        Text(row.row.name).font(Tokens.TypeScale.label)
+                            .foreground(row.row.isLabelShown ? Palette.primaryText : Palette.secondaryText).lineLimit(1)
                         Spacer(minLength: 0)
                         Text(String(format: "%.2f", row.row.strength)).font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                     }
@@ -190,21 +190,6 @@ struct InspectorRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(row.row.name), strength \(Int((row.row.strength * 100).rounded())) percent")
         .accessibilityHint(row.row.isLabelShown ? "Opens details" : "Label not checked. Opens details")
-    }
-}
-
-/// Filled: the label passed checks. Hollow: a hidden or interim label.
-struct ConfidenceDot: View {
-    let isLabelShown: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let color = Palette.primaryText.resolve(scheme)
-        Circle()
-            .strokeBorder(color, lineWidth: isLabelShown ? 0 : 1.2)
-            .background(Circle().fill(isLabelShown ? color : .clear))
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
     }
 }
 
