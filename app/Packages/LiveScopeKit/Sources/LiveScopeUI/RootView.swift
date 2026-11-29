@@ -38,8 +38,11 @@ public struct RootView: View {
             if let catalog = model.catalog, let images = model.catalogImages {
                 FeatureDetailView(
                     detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
-                    onFindInCamera: { model.findInCamera(feature) }, onClose: { model.sheet = nil })
+                    onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) }, onClose: { model.sheet = nil })
             }
+        case .causalPicker:
+            CausalFeaturePicker(candidates: model.causalCandidates, onSelect: { model.openCausal($0) }, onClose: { model.sheet = nil })
+                .presentationDetents([.medium])
         }
     }
 
@@ -73,9 +76,43 @@ private struct BrowserSheet: View {
                     if let catalog = model.catalog, let images = model.catalogImages {
                         FeatureDetailView(
                             detail: FeatureDetail(feature: feature, catalog: catalog, images: images),
-                            onFindInCamera: { model.findInCamera(feature) }, onClose: { model.sheet = nil })
+                            onFindInCamera: { model.findInCamera(feature) }, onAblate: { model.openCausal(feature) },
+                            onClose: { model.sheet = nil })
                     }
                 }
         }
+    }
+}
+
+/// S5 "Change": the current frame's top features.
+private struct CausalFeaturePicker: View {
+    let candidates: [(feature: Int, name: String)]
+    var onSelect: (Int) -> Void
+    var onClose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Space.s) {
+            HStack {
+                Text("Ablate another feature").font(Tokens.TypeScale.title).foreground(Palette.primaryText)
+                Spacer()
+                CloseButton(action: onClose)
+            }
+            ForEach(candidates, id: \.feature) { candidate in
+                Button { onSelect(candidate.feature) } label: {
+                    HStack {
+                        Text(candidate.name).font(Tokens.TypeScale.label).foreground(Palette.primaryText)
+                        Spacer()
+                        Image(systemName: "chevron.right").foreground(Palette.secondaryText)
+                    }
+                    .frame(minHeight: Tokens.Control.minimumTapTarget)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Tokens.Space.m)
+        .background(Palette.surface.resolve(scheme))
     }
 }

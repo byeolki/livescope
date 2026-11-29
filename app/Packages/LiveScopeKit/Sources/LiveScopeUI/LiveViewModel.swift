@@ -43,6 +43,13 @@ public final class LiveViewModel {
     /// The newest analysed frame and its camera buffer; while frozen, the frame under inspection (its `z` stays alive).
     private var latestAnalysis: FrameAnalysis?
     private var latestFrame: CapturedFrame?
+    private var causalEngine: CausalEngine?
+    private var causalDisplay = ReadoutDisplay()
+    private var controlHold = ControlHold()
+    /// Where S5 returns to: the frozen inspection it was opened from, or nil for live S1.
+    private var causalReturn: Inspection?
+    /// A debug capture scenario still to apply after the first analysed frame.
+    private var pendingScenario: CaptureScenario?
     private var level: MatryoshkaLevel { content.level }
     private var wantsCamera = false
 
@@ -69,6 +76,13 @@ public final class LiveViewModel {
             return
         }
         loadModels()
+        if let scenario = configuration.scenario {
+            pendingScenario = scenario
+            content.level = scenario.level
+            enterSampleMode()
+            selectSample(scenario.sampleIndex)
+            return
+        }
         observeThermalState()
         if CameraSource.authorizationStatus == .authorized { startCamera() }
     }
@@ -99,6 +113,10 @@ public final class LiveViewModel {
         actions.setLevel = { [weak self] level in self?.setLevel(level) }
         actions.openBrowser = { [weak self] in self?.sheet = .browser }
         actions.openFeature = { [weak self] feature in self?.sheet = .detail(feature) }
+        actions.ablate = { [weak self] feature in self?.openCausal(feature) }
+        actions.closeCausal = { [weak self] in self?.closeCausal() }
+        actions.changeCausalFeature = { [weak self] in self?.sheet = .causalPicker }
+        actions.toggleCausalMode = { [weak self] in self?.toggleCausalMode() }
         return actions
     }
 
@@ -149,6 +167,134 @@ public final class LiveViewModel {
         #if os(iOS)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #endif
+    }
+
+    // MARK: Causal view (S5)
+
+    /// The tail with the catalog's decoder directions; nil (S5 shows `tailError`) when `decoder.f16` cannot be read.
+    private static func makeCausalEngine(_ models: ModelSet, catalogDirectory: URL) -> CausalEngine? {
+        do {
+            let decoder = try CatalogBundle.loadDecoder(
+                from: catalogDirectory, featureCount: models.contract.layout.featureCount, width: models.residualWidth)
+            return CausalEngine(tail: models.tail, decoder: decoder, classes: models.catalogBundle.classes)
+        } catch {
+            logger.error("causal engine unavailable: \(String(describing: error), privacy: .public)")
+            return nil
+        }
+    }
+
+    /// The frame's top features for S5 "Change": the rail first, then the strongest by `featureMax`.
+    public var causalCandidates: [(feature: Int, name: String)] {
+        guard let catalog, let analysis = latestAnalysis else { return [] }
+        let rail = content.rail.compactMap { $0?.feature }
+        let strongest = analysis.featureMax.indices
+            .filter { catalog.isEligible($0, showUnlabelled: catalog.interim) && analysis.featureMax[$0] > 0 }
+            .sorted { analysis.featureMax[$0] > analysis.featureMax[$1] }
+        var seen = Set<Int>()
+        return (rail + strongest).filter { seen.insert($0).inserted }.prefix(8).map { ($0, catalog.features[$0].displayName(isInterim: catalog.interim)) }
+    }
+
+    /// "Ablate" (01 F6): from S2 on the frozen frame (computed once), from S4 live.
+    public func openCausal(_ feature: Int) {
+        sheet = nil
+        let isFrozen = content.inspection != nil || content.causal?.mode == .frozen
+        if content.causal == nil { causalReturn = content.inspection }
+        content.inspection = nil
+        content.spotlightFeature = feature
+        content.causal = CausalContent(
+            feature: feature, featureName: catalog?.features[feature].displayName(isInterim: catalog?.interim ?? false) ?? "Feature #\(feature)",
+            mode: isFrozen ? .frozen : .live, control: .randomDirection, readout: .computing)
+        causalDisplay = ReadoutDisplay()
+        redrawOverlay()
+        if isFrozen { Task { await frozenReadout() } } else { Task { await engine?.setFrozen(false) } }
+    }
+
+    private func closeCausal() {
+        content.causal = nil
+        content.spotlightFeature = nil
+        if let inspection = causalReturn {
+            content.inspection = inspection
+            Task { await engine?.setFrozen(true) }
+        } else {
+            Task { await engine?.setFrozen(false) }
+        }
+        causalReturn = nil
+        redrawOverlay()
+    }
+
+    private func toggleCausalMode() {
+        guard var causal = content.causal else { return }
+        if causal.mode == .frozen {
+            causal.mode = .live
+            causalReturn = nil
+            content.causal = causal
+            causalDisplay = ReadoutDisplay()
+            Task { await engine?.setFrozen(false) }
+        } else {
+            causal.mode = .frozen
+            content.causal = causal
+            Task {
+                await engine?.setFrozen(true)
+                await frozenReadout()
+            }
+        }
+    }
+
+    /// Frozen: one readout on the frame on screen; the numbers stay fixed (05 section 8).
+    private func frozenReadout() async {
+        guard let analysis = latestAnalysis, let causal = content.causal else { return }
+        let choice = pickControl(for: causal.feature, in: analysis)
+        guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
+        do {
+            guard let readout = try await causalEngine?.readout(request) else {
+                setCausalReadout(.tailError(reason: "The feature directions (decoder.f16) could not be loaded."), control: choice)
+                return
+            }
+            let display = ReadoutDisplay.frozen(readout)
+            setCausalReadout(.ready(classes: display.classes.map { causalEngine?.classes[$0] ?? "" }, rows: display.rows), control: choice)
+        } catch {
+            setCausalReadout(.tailError(reason: String(describing: error)), control: choice)
+        }
+    }
+
+    /// Live: every output while S5 is visible, skipping when the tail is busy; rows pinned and smoothed.
+    private func liveReadout(_ analysis: FrameAnalysis, at time: Double) async {
+        guard let causal = content.causal, let causalEngine else { return }
+        let choice = controlHold.choice(for: causal.feature, at: time) { pickControl(for: causal.feature, in: analysis) }
+        guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
+        do {
+            guard let readout = try await causalEngine.readoutIfIdle(request) else { return }
+            causalDisplay.update(readout, at: time)
+            setCausalReadout(.ready(classes: causalDisplay.classes.map { causalEngine.classes[$0] }, rows: causalDisplay.rows), control: choice)
+        } catch {
+            setCausalReadout(.tailError(reason: String(describing: error)), control: choice)
+        }
+    }
+
+    private func pickControl(for feature: Int, in analysis: FrameAnalysis) -> ControlChoice {
+        let catalog = self.catalog
+        return ControlPicker.pick(
+            for: feature, featureSum: analysis.featureSum, featureCount: analysis.featureCount,
+            isDense: { catalog?.features[$0].dense ?? false })
+    }
+
+    /// Nil, with S5 `inactive`, when the feature does not fire in this frame.
+    private func causalRequest(_ feature: Int, control: ControlChoice, in analysis: FrameAnalysis) -> CausalEngine.Request? {
+        guard analysis.featureMax[feature] > 0 else {
+            setCausalReadout(.inactive(crops: catalogImages?.thumbnails(feature: feature, limit: CausalContent.inactiveCropLimit) ?? []), control: control)
+            return nil
+        }
+        let (residual, tokens, width) = analysis.residualValues()
+        let controlColumn: FeatureColumn? = if case .matched(let g) = control { analysis.column(g) } else { nil }
+        return CausalEngine.Request(
+            residual: residual, tokens: tokens, width: width, column: analysis.column(feature), control: control, controlColumn: controlColumn)
+    }
+
+    private func setCausalReadout(_ readout: CausalContent.Readout, control: ControlChoice) {
+        guard var causal = content.causal else { return }
+        causal.readout = readout
+        causal.control = control
+        if content.causal != causal { content.causal = causal }
     }
 
     // MARK: Browser and detail
@@ -230,8 +376,12 @@ public final class LiveViewModel {
                 models = loaded
                 engine = FeatureEngine(analyser: try ModelFrameAnalyser(models: loaded))
                 presenter = RailPresenter(bundle: loaded.catalogBundle, layout: loaded.contract.layout)
+                causalEngine = Self.makeCausalEngine(loaded, catalogDirectory: urls.catalogDirectory)
                 content.gridSide = loaded.contract.grid.side
                 content.isInterimCatalog = loaded.catalog.interim
+                presenter?.setLevel(content.level, at: ProcessInfo.processInfo.systemUptime)
+                // A photo delivered while the models were loading was only drawn, not analysed; deliver it again.
+                if content.phase == .sampleMode { samples.select(content.selectedSample) }
                 if case .loadingModel = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
                 if case .modelError = content.phase { content.phase = wantsCamera ? .live : .awaitingStart }
             } catch {
@@ -279,6 +429,40 @@ public final class LiveViewModel {
         updateRail(&presenter)
         self.presenter = presenter
         updateHUD(output.statistics)
+        if content.causal?.mode == .live { await liveReadout(analysis, at: output.frame.timestamp) }
+        if let scenario = pendingScenario {
+            pendingScenario = nil
+            applyScenario(scenario)
+        }
+    }
+
+    /// Debug captures: open the scenario's screen on the frame just analysed.
+    private func applyScenario(_ scenario: CaptureScenario) {
+        guard let analysis = latestAnalysis, let catalog else { return }
+        let strongestRailFeature = content.rail.compactMap { $0 }.max { $0.strength < $1.strength }?.feature
+        switch scenario.then {
+        case .inspect:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+        case .browser:
+            sheet = .browser
+        case .detail:
+            let labelled = analysis.featureMax.indices
+                .filter { catalog.features[$0].labelShown && !catalog.features[$0].dense && analysis.featureMax[$0] > 0 }
+                .max { analysis.featureMax[$0] < analysis.featureMax[$1] }
+            if let feature = labelled { sheet = .detail(feature) }
+        case .ablate:
+            inspect(busiestPatch(in: analysis, catalog: catalog))
+            if let feature = strongestRailFeature { openCausal(feature) }
+        case nil:
+            break
+        }
+    }
+
+    private func busiestPatch(in analysis: FrameAnalysis, catalog: FeatureCatalog) -> Int {
+        let count = { (patch: Int) in
+            InspectorRows.make(frame: analysis.frame, patch: patch, level: self.level, catalog: catalog, showUnlabelled: false).count
+        }
+        return (0..<analysis.frame.patchCount).max { count($0) < count($1) } ?? 0
     }
 
     private func updateRail(_ presenter: inout RailPresenter) {

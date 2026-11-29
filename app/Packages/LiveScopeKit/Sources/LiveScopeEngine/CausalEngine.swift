@@ -5,8 +5,7 @@ import LiveScopeCore
 /// Runs the causal readout (05 section 8): three residuals (original, feature removed, control removed) through the
 /// tail at batch 3, softmaxed. Frozen: called once per still. Live: `readoutIfIdle` skips a frame while busy.
 public actor CausalEngine {
-    /// CLS plus 4 registers precede the patch tokens (04 section 2.1).
-    public static let patchTokenOffset = 5
+    public static let patchTokenOffset = ModelContract.nonPatchTokens
 
     public enum Failure: Error, Equatable, CustomStringConvertible {
         case noLogits

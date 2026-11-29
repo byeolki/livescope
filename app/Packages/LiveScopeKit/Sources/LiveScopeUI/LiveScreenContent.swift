@@ -50,6 +50,8 @@ public struct LiveScreenContent {
     public var selectedSample = 0
     /// Set while the frame is frozen on a tapped patch (S1 `frozen` with S2 open).
     public var inspection: Inspection?
+    /// Set while S5 Causal view is open over the camera.
+    public var causal: CausalContent?
     /// Patch grid side of the loaded model (from `livescope.input_size`).
     public var gridSide = PatchGrid(inputSize: 224).side
     /// The Matryoshka level shown by the level control.
@@ -96,6 +98,14 @@ public struct LiveScreenActions {
     public var setLevel: (MatryoshkaLevel) -> Void = { _ in }
     /// The browse button: open S3.
     public var openBrowser: () -> Void = {}
+    /// "Ablate" on an S2 row (frozen) or in S4 (live): open S5 for this feature.
+    public var ablate: (Int) -> Void = { _ in }
+    /// S5 back: return to where S5 was opened from.
+    public var closeCausal: () -> Void = {}
+    /// S5 feature chip: pick another of the frame's top features.
+    public var changeCausalFeature: () -> Void = {}
+    /// S5 "Go live" / "Freeze".
+    public var toggleCausalMode: () -> Void = {}
 
     public init() {}
 }

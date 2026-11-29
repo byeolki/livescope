@@ -42,12 +42,14 @@ public struct FeatureDetail: Equatable {
 public struct FeatureDetailView: View {
     let detail: FeatureDetail
     var onFindInCamera: () -> Void = {}
+    var onAblate: () -> Void = {}
     var onClose: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
 
-    public init(detail: FeatureDetail, onFindInCamera: @escaping () -> Void = {}, onClose: @escaping () -> Void = {}) {
+    public init(detail: FeatureDetail, onFindInCamera: @escaping () -> Void = {}, onAblate: @escaping () -> Void = {}, onClose: @escaping () -> Void = {}) {
         self.detail = detail
         self.onFindInCamera = onFindInCamera
+        self.onAblate = onAblate
         self.onClose = onClose
     }
 
@@ -64,6 +66,11 @@ public struct FeatureDetailView: View {
                 ScrollView { bodyContent }
             }
             HStack {
+                Button("Ablate", action: onAblate)
+                    .font(Tokens.TypeScale.headline)
+                    .foreground(Palette.accent)
+                    .frame(minHeight: Tokens.Control.minimumTapTarget)
+                    .buttonStyle(.plain)
                 Spacer()
                 Button(action: onFindInCamera) {
                     Label("Find in camera", systemImage: "scope")

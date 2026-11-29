@@ -47,12 +47,17 @@ public struct InspectorPanel: View {
     let inspection: Inspection
     var onResume: () -> Void = {}
     var onOpenFeature: (Int) -> Void = { _ in }
+    var onAblate: (Int) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
 
-    public init(inspection: Inspection, onResume: @escaping () -> Void = {}, onOpenFeature: @escaping (Int) -> Void = { _ in }) {
+    public init(
+        inspection: Inspection, onResume: @escaping () -> Void = {}, onOpenFeature: @escaping (Int) -> Void = { _ in },
+        onAblate: @escaping (Int) -> Void = { _ in }
+    ) {
         self.inspection = inspection
         self.onResume = onResume
         self.onOpenFeature = onOpenFeature
+        self.onAblate = onAblate
     }
 
     public var body: some View {
@@ -134,7 +139,7 @@ public struct InspectorPanel: View {
                     .accessibilityAddTraits(.isHeader)
                 VStack(spacing: 0) {
                     ForEach(rows) { row in
-                        InspectorRowView(row: row, onOpen: { onOpenFeature(row.row.feature) })
+                        InspectorRowView(row: row, onOpen: { onOpenFeature(row.row.feature) }, onAblate: { onAblate(row.row.feature) })
                         if row.id != rows.last?.id {
                             Rectangle().fill(Palette.hairline.resolve(scheme)).frame(height: 0.5)
                         }
@@ -150,9 +155,23 @@ public struct InspectorPanel: View {
 struct InspectorRowView: View {
     let row: Inspection.Row
     var onOpen: () -> Void
+    var onAblate: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        HStack(spacing: Tokens.Space.xs) {
+            openButton
+            // The row's two actions are sibling buttons: open S4, or ablate on this frozen frame (01 S2).
+            Button("Ablate", action: onAblate)
+                .font(Tokens.TypeScale.label)
+                .foreground(Palette.accent)
+                .frame(minWidth: Tokens.Control.minimumTapTarget, minHeight: Tokens.Control.minimumTapTarget)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ablate \(row.row.name)")
+        }
+    }
+
+    private var openButton: some View {
         Button(action: onOpen) {
             HStack(spacing: Tokens.Space.s) {
                 ConfidenceDot(isLabelShown: row.row.isLabelShown)

@@ -100,6 +100,30 @@ public struct FixtureContent {
         return content
     }
 
+    /// The fixture frame's real readout from the layer-11 models (T1 acceptance run, 2026-11-29), for S5 screens.
+    public static let sampleReadout = (
+        classes: ["digital clock", "envelope", "cash machine"],
+        rows: [[Float(0.279), 0.129, 0.067], [0.287, 0.123, 0.074], [0.253, 0.143, 0.066]])
+
+    /// S5 content for the fixture's strongest labelled feature in each S5 state.
+    public func causalContent(for state: ScreenState) -> CausalContent? {
+        guard let feature = catalog.features.first(where: { $0.labelShown && analysis.column($0.id) != nil })?.id else { return nil }
+        let name = catalog.features[feature].displayName(isInterim: catalog.interim)
+        let readout: CausalContent.Readout = switch state {
+        case .causalComputing: .computing
+        case .causalInactive: .inactive(crops: images.thumbnails(feature: feature, limit: CausalContent.inactiveCropLimit))
+        case .causalTailError: .tailError(reason: CausalEngine.Failure.noLogits.description)
+        default: .ready(classes: Self.sampleReadout.classes, rows: Self.sampleReadout.rows)
+        }
+        return CausalContent(
+            feature: feature, featureName: name, mode: state == .causalLive ? .live : .frozen, control: .matched(1648), readout: readout)
+    }
+
+    /// The exact Spotlight of `feature` on the fixture frame.
+    public func spotlight(for feature: Int) -> SpotlightOverlay? {
+        analysis.column(feature).map { SpotlightOverlay(column: $0, scale: Float(catalog.features[feature].scale), side: analysis.grid.side) }
+    }
+
     /// Example HUD numbers for fixture screens (Mac proxy from the w1 benchmark).
     public static let sampleStatistics = EngineStatistics(framesPerSecond: 30, modelP50: 4.7, modelP95: 9.1, thermal: .nominal)
 

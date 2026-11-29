@@ -25,10 +25,10 @@ public struct LiveScreen: View {
         }
         .background(Palette.page.resolve(scheme))
         .overlayPreferenceValue(AnalysedSquareKey.self) { square in
-            if let inspection = content.inspection, let square {
+            if content.causal == nil, let inspection = content.inspection, let square {
                 GeometryReader { proxy in
                     let top = proxy[square].maxY + Tokens.Space.xs
-                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature)
+                    InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature, onAblate: actions.ablate)
                         .padding(.bottom, insets.bottom)
                         .frame(height: max(proxy.size.height - top, 0))
                         .offset(y: top)
@@ -55,7 +55,7 @@ public struct LiveScreen: View {
                     .offset(x: square.minX, y: square.minY)
                     .anchorPreference(key: AnalysedSquareKey.self, value: .bounds) { $0 }
                     .allowsHitTesting(false)
-                if let inspection = content.inspection {
+                if content.causal == nil, let inspection = content.inspection {
                     PatchOutline(rect: grid.cellRect(ofPatch: inspection.patch, in: square, isMirrored: content.isMirrored))
                 }
             }
@@ -71,7 +71,11 @@ public struct LiveScreen: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: Tokens.Space.xs) {
-                topBar
+                if let causal = content.causal {
+                    CausalTopBar(content: causal, onBack: actions.closeCausal, onChange: actions.changeCausalFeature, onToggleMode: actions.toggleCausalMode)
+                } else {
+                    topBar
+                }
                 if let statistics = content.statistics {
                     HUDView(statistics: statistics, isInterimCatalog: content.isInterimCatalog, counters: content.counters)
                         .padding(.horizontal, Tokens.Space.xs)
@@ -169,6 +173,15 @@ public struct LiveScreen: View {
 
     @ViewBuilder
     private var panelBody: some View {
+        if let causal = content.causal {
+            CausalPanel(content: causal)
+        } else {
+            phasePanelBody
+        }
+    }
+
+    @ViewBuilder
+    private var phasePanelBody: some View {
         switch content.phase {
         case .awaitingStart:
             message(title: "See what a vision model sees", detail: "LiveScope runs a vision model on this phone and shows the features it uses, patch by patch.")

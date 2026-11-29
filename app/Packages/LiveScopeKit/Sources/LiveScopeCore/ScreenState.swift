@@ -80,5 +80,6 @@ public enum ScreenState: String, CaseIterable, Sendable {
         .browserDefault, .browserNoResults, .browserCatalogMissing,
         .featureDetailDefault, .featureDetailUnlabelled, .featureDetailDense,
         .liveNoFeatures, .liveThermalReduced, .liveThermalPaused,
+        .causalFrozen, .causalLive, .causalInactive, .causalComputing, .causalTailError,
     ]
 }
