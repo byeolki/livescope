@@ -6,6 +6,8 @@ import LiveScopeEngine
 public struct LaunchConfiguration: Sendable {
     public var modelURLs: ModelURLs
     public var samplePhotoURLs: [URL]
+    /// Credits of the bundled sample photos (About); empty when none are bundled.
+    public var samplePhotoCredits: [SamplePhotoCredit] = []
     /// The recorded fixture analysis that `-livescopeState` screens show.
     public var fixtureAnalysisURL: URL?
     /// The catalog the fixture analysis was recorded with (the stub's), bundled apart from the app's catalog.
@@ -17,6 +19,12 @@ public struct LaunchConfiguration: Sendable {
     public var launchState: ScreenState?
     /// From `-livescopeScenario <steps>` (debug captures): drive real models on a sample photo to a screen.
     public var scenario: CaptureScenario?
+    /// From `-livescopeFault <name>` (debug QA): a missing resource, so error screens run for real.
+    public var fault: LaunchFault?
+    /// From `-livescopeResetSettings` (UI tests): start as a first launch, with default settings and the intro.
+    public var resetsSettings = false
+    /// From `-livescopeDemo` (demo footage): default settings with the debug HUD off.
+    public var isDemoFootage = false
 
     public init(
         modelURLs: ModelURLs, samplePhotoURLs: [URL], fixtureAnalysisURL: URL?, fixtureCatalogDirectory: URL?, showsHUD: Bool,
@@ -46,10 +54,35 @@ public struct LaunchConfiguration: Sendable {
         let photos = (try? FileManager.default.contentsOfDirectory(at: resources.appending(path: "SamplePhotos"), includingPropertiesForKeys: nil))?
             .filter { ["jpg", "jpeg", "png", "heic"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent } ?? []
-        return LaunchConfiguration(
+        var configuration = LaunchConfiguration(
             modelURLs: ModelURLs(bundleResources: resources), samplePhotoURLs: photos.isEmpty ? [fixtureFrame] : photos,
             fixtureAnalysisURL: resources.appending(path: "frame-analysis.json"),
             fixtureCatalogDirectory: resources.appending(path: "StubCatalog"), showsHUD: showsHUD,
             launchState: launchState(from: arguments), scenario: CaptureScenario(arguments: arguments))
+        if !photos.isEmpty { configuration.samplePhotoCredits = SamplePhotoCredit.load(from: resources.appending(path: "SamplePhotos")) }
+        configuration.fault = LaunchFault(arguments: arguments)
+        configuration.isDemoFootage = arguments.contains("-livescopeDemo")
+        configuration.resetsSettings = arguments.contains("-livescopeResetSettings") || configuration.isDemoFootage
+        let missing = resources.appending(path: "missing-for-qa")
+        switch configuration.fault {
+        case .modelMissing: configuration.modelURLs.encoder = missing
+        case .catalogMissing: configuration.modelURLs.catalogDirectory = missing
+        case .decoderMissing, nil: break
+        }
+        return configuration
+    }
+}
+
+/// The S1 `modelError` reason in words.
+enum ModelLoadFailure {
+    /// Names what the bundle lacks when a model or the catalog is missing (the raw Core ML error is a long file
+    /// path); otherwise the error's own description, such as a contract mismatch.
+    static func reason(for error: any Error, urls: ModelURLs) -> String {
+        let parts = [("vision model", urls.encoder), ("feature model", urls.topk), ("readout model", urls.tail), ("feature catalog", urls.catalogDirectory)]
+        let missing = parts.filter { !FileManager.default.fileExists(atPath: $0.1.path) }.map(\.0)
+        if !missing.isEmpty {
+            return "This build of LiveScope is missing its \(missing.joined(separator: " and ")). Reinstall the app."
+        }
+        return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
     }
 }

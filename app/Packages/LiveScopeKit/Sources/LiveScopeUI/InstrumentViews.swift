@@ -40,23 +40,35 @@ struct AnalysedSquareMarks<Trailing: View>: View {
                 .shadow(color: .black.opacity(0.5), radius: 1)
                 .frame(width: square.width, height: square.height)
                 .offset(x: square.minX, y: square.minY)
-            HStack(alignment: .bottom) {
-                Text(caption.uppercased())
-                    .font(Tokens.TypeScale.numeric)
-                    .tracking(Tokens.TypeScale.monoTracking)
-                    .foregroundStyle(Palette.glassSecondaryText)
-                    .padding(.horizontal, Tokens.Space.xxs + 2)
-                    .padding(.vertical, 2)
-                    .glassPanel(cornerRadius: 4)
-                    .fixedSize()
-                    .accessibilityHidden(true)
-                Spacer(minLength: Tokens.Space.xs)
-                trailing
+            // A narrow square (small phone, large text) keeps the trailing tag and drops the grid tag, never overlaps them.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .bottom) {
+                    gridTag
+                    Spacer(minLength: Tokens.Space.xs)
+                    trailing
+                }
+                HStack(alignment: .bottom) {
+                    Spacer(minLength: 0)
+                    trailing
+                }
             }
             .frame(width: max(square.width - 2 * Self.inset, 0), height: max(square.height - 2 * Self.inset, 0), alignment: .bottom)
+            .dynamicTypeSize(...DynamicTypeSize.large)
             .offset(x: square.minX + Self.inset, y: square.minY + Self.inset)
         }
         .allowsHitTesting(false)
+    }
+
+    private var gridTag: some View {
+        Text(caption.uppercased())
+            .font(Tokens.TypeScale.numeric)
+            .tracking(Tokens.TypeScale.monoTracking)
+            .foregroundStyle(Palette.glassSecondaryText)
+            .padding(.horizontal, Tokens.Space.xxs + 2)
+            .padding(.vertical, 2)
+            .glassPanel(cornerRadius: 4)
+            .fixedSize()
+            .accessibilityHidden(true)
     }
 }
 
@@ -110,6 +122,7 @@ struct SpotlightCalloutView: View {
                 .position(x: clampedX(anchor.x), y: labelCentreY)
         }
         .allowsHitTesting(false)
+        .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Strongest at patch \(callout.patch + 1): \(callout.label), \(callout.valueText)")
     }
@@ -206,12 +219,16 @@ struct PrimaryButton: View {
         Button(action: action) {
             HStack(spacing: Tokens.Space.xs) {
                 if let systemImage { Image(systemName: systemImage) }
-                Text(title)
+                Text(title).fixedSize(horizontal: false, vertical: true)
             }
             .font(Tokens.TypeScale.headline)
             .foregroundStyle(Palette.onPrimaryFill)
+            // Two lines at the largest sizes rather than a button wider than the screen.
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
             .padding(.horizontal, Tokens.Space.m)
-            .frame(height: Tokens.Control.minimumTapTarget)
+            .padding(.vertical, Tokens.Space.xxs)
+            .frame(minHeight: Tokens.Control.minimumTapTarget)
             .background(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous).fill(Palette.primaryFill))
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous))
         }
@@ -222,6 +239,8 @@ struct PrimaryButton: View {
 /// "Ablate" as a control, not bare text (house-style 17): mono small caps in a hairline capsule, the same in S2
 /// rows and S4; the tap target stays 44 pt.
 struct AblateButton: View {
+    /// The feature it removes, for VoiceOver ("Ablate dog nose").
+    let featureName: String
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -239,7 +258,7 @@ struct AblateButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Ablate")
+        .accessibilityLabel("Ablate \(featureName)")
     }
 }
 
@@ -254,5 +273,50 @@ struct QuietButton: View {
             .foreground(Palette.primaryText)
             .frame(minWidth: Tokens.Control.minimumTapTarget, minHeight: Tokens.Control.minimumTapTarget)
             .buttonStyle(.plain)
+    }
+}
+
+/// The phone layout laid out at its design size and scaled uniformly to fill a larger window (the Mac app's
+/// fixed-aspect window), so a bigger window enlarges the instrument instead of leaving its chrome small and the
+/// panel empty.
+public struct PhoneScaledLayout<Content: View>: View {
+    let designSize: CGSize
+    let content: Content
+
+    public init(designSize: CGSize, @ViewBuilder content: () -> Content) {
+        self.designSize = designSize
+        self.content = content()
+    }
+
+    public var body: some View {
+        GeometryReader { proxy in
+            let scale = max(min(proxy.size.width / designSize.width, proxy.size.height / designSize.height), 1)
+            content
+                .frame(width: designSize.width, height: designSize.height)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: designSize.width * scale, height: designSize.height * scale, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// A quiet action and the primary one in a row, stacked (primary first) when large text no longer fits the row,
+/// so neither label is cut.
+struct ActionRow<Quiet: View, Primary: View>: View {
+    @ViewBuilder let quiet: Quiet
+    @ViewBuilder let primary: Primary
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Tokens.Space.s) {
+                quiet
+                Spacer(minLength: Tokens.Space.s)
+                primary
+            }
+            VStack(alignment: .leading, spacing: Tokens.Space.xs) {
+                primary
+                quiet
+            }
+        }
     }
 }

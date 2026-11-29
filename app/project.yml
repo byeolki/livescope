@@ -32,6 +32,10 @@ targets:
         type: folder
         optional: true
         buildPhase: resources
+      - path: Artifacts/SamplePhotos
+        type: folder
+        optional: true
+        buildPhase: resources
       - path: Fixtures/frame.jpg
         buildPhase: resources
       - path: Fixtures/frame-analysis.json
@@ -65,6 +69,22 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: me.byeolki.livescope.ios
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    scheme:
+      testTargets: [LiveScopeUITests]
+  LiveScopeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: LiveScope
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.byeolki.livescope.ios.uitests
+        TEST_TARGET_NAME: LiveScope
+        GENERATE_INFOPLIST_FILE: YES
+        # XCTestCase's initialisers are nonisolated; test methods opt into the main actor one by one.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
   LiveScopeMac:
     type: application
     platform: macOS
@@ -74,6 +94,10 @@ targets:
         optional: true
         includes: ["*.mlpackage"]
       - path: Artifacts/FeatureCatalog
+        type: folder
+        optional: true
+        buildPhase: resources
+      - path: Artifacts/SamplePhotos
         type: folder
         optional: true
         buildPhase: resources

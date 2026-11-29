@@ -27,16 +27,16 @@ struct BrowserDetailSnapshotTests {
         let images = CatalogImages(bundle: bundle)
         let query = state == .browserNoResults ? "zebra" : ""
         let rows = FeatureBrowser.rows(catalog: bundle.catalog, query: query, filter: .all, showUnlabelled: false)
-        return FeatureBrowserLayout(filter: .all, showUnlabelled: false, isUnlabelledForced: false) {
+        return FeatureBrowserLayout(filter: .all, showUnlabelled: false, isUnlabelledForced: false, showsControls: state != .browserCatalogMissing) {
             SearchFieldFrame {
                 Text(query.isEmpty ? "Search labels" : query)
-                    .foregroundStyle(query.isEmpty ? Color.secondary : Color.primary)
+                    .foreground(query.isEmpty ? Palette.secondaryText : Palette.primaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         } results: {
             switch state {
             case .browserCatalogMissing:
-                BrowserMessage(title: "The model could not be loaded", detail: ContractError.catalogMismatch(catalog: "3f2a77d01b9c", model: "4addb00fe6ff").description)
+                BrowserMessage(title: "The model could not be loaded", detail: "This build of LiveScope is missing its feature catalog. Reinstall the app.")
             case .browserNoResults:
                 BrowserMessage(title: FeatureBrowser.noResultsMessage(query: query), action: (title: "Clear search", run: {}))
             default:

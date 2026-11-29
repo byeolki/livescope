@@ -11,7 +11,7 @@ struct LiveScopeMacApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(configuration: configuration)
+            PhoneScaledLayout(designSize: PhoneWindow.minimumSize) { RootView(configuration: configuration) }
                 .frame(minWidth: PhoneWindow.minimumSize.width, minHeight: PhoneWindow.minimumSize.height)
                 .aspectRatio(PhoneWindow.minimumSize, contentMode: .fit)
         }

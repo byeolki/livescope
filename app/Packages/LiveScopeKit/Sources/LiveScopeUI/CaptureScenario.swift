@@ -17,6 +17,12 @@ public struct CaptureScenario: Equatable, Sendable {
     public var sampleIndex = 0
     public var level: MatryoshkaLevel = .fine
     public var then: Step?
+    /// Open this screen state on the real analysis (QA captures); applied instead of `then`.
+    public var state: ScreenState?
+    /// S3: the search text the browser opens with.
+    public var query: String?
+    /// S5 (and S4): the feature to show, by its label, among the features active in the frame.
+    public var featureLabel: String?
 
     /// Parses `-livescopeScenario <key=value;...>`; nil when the argument is absent.
     public init?(arguments: [String]) {
@@ -28,8 +34,26 @@ public struct CaptureScenario: Equatable, Sendable {
             case "sample": sampleIndex = Int(parts[1]) ?? 0
             case "level": level = MatryoshkaLevel.allCases.first { $0.title.lowercased() == parts[1].lowercased() } ?? .fine
             case "then": then = Step(rawValue: parts[1])
+            case "state": state = ScreenState(launchArgument: parts[1])
+            case "query": query = parts[1]
+            case "feature": featureLabel = parts[1]
             default: continue
             }
         }
+    }
+}
+
+/// A failure forced at launch for QA (`-livescopeFault <name>`), so the error screens run their real code paths.
+public enum LaunchFault: String, Sendable {
+    /// The vision model is not in the bundle: S1 `modelError`.
+    case modelMissing
+    /// The feature catalog is not in the bundle: model loading fails and S3 shows `catalogMissing`.
+    case catalogMissing
+    /// The decoder directions cannot be read: S5 shows `tailError`.
+    case decoderMissing
+
+    public init?(arguments: [String]) {
+        guard let index = arguments.firstIndex(of: "-livescopeFault"), arguments.indices.contains(index + 1) else { return nil }
+        self.init(rawValue: arguments[index + 1])
     }
 }

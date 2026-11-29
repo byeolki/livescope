@@ -10,6 +10,11 @@ public struct LiveScreen: View {
     let frame: FrameSurface
     let actions: LiveScreenActions
     var insets = EdgeInsets()
+    /// The panel's natural height, measured; the image square gives way when the panel would not fit under it.
+    @State private var panelHeight: CGFloat = 0
+
+    /// The square never shrinks below this, so the image stays usable on the smallest phone.
+    private static let minimumSquare: CGFloat = 240
 
     public init(content: LiveScreenContent, frame: FrameSurface, actions: LiveScreenActions = LiveScreenActions(), insets: EdgeInsets = EdgeInsets()) {
         self.content = content
@@ -22,7 +27,8 @@ public struct LiveScreen: View {
         GeometryReader { proxy in
             // The image is exactly the analysed square, right under the status bar; the panel starts directly under
             // it and takes the rest, so no empty band separates them.
-            let side = min(proxy.size.width, max(proxy.size.height - insets.top, 0))
+            let available = max(proxy.size.height - insets.top, 0)
+            let side = min(proxy.size.width, max(available - panelHeight, min(Self.minimumSquare, available)))
             VStack(spacing: 0) {
                 Palette.cameraBackground.frame(height: insets.top)
                 cameraArea.frame(height: side)
@@ -35,13 +41,18 @@ public struct LiveScreen: View {
                 GeometryReader { proxy in
                     let top = proxy[square].maxY + Tokens.Space.xs
                     InspectorPanel(inspection: inspection, onResume: actions.resume, onOpenFeature: actions.openFeature, onAblate: actions.ablate)
+                        .frame(maxWidth: Tokens.Layout.panelMaxWidth + 2 * Tokens.Space.m)
                         .padding(.bottom, insets.bottom)
+                        .frame(maxWidth: .infinity)
                         .frame(height: max(proxy.size.height - top, 0))
                         .offset(y: top)
                 }
             }
         }
         .environment(\.colorScheme, .dark)
+        // The instrument has fixed geometry (a square image and five 44 pt strips): text grows through the standard
+        // sizes, and the accessibility sizes are capped here; sheets (S3, S4, S6) take every size.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     private var grid: PatchGrid { PatchGrid(inputSize: content.gridSide * PatchGrid.patchSize) }
@@ -51,7 +62,11 @@ public struct LiveScreen: View {
     private var cameraArea: some View {
         ZStack(alignment: .topLeading) {
             Palette.cameraBackground
-            FrameSurfaceView(surface: frame)
+            // With no picture to show (no camera access, no camera, no model), the last frame and its overlay are
+            // stale: show only the state's symbol.
+            if cameraSymbol == nil {
+                FrameSurfaceView(surface: frame)
+            }
             GeometryReader { proxy in
                 let square = PatchGrid.aspectFitSquare(in: CGRect(origin: .zero, size: proxy.size))
                 Color.clear
@@ -80,6 +95,7 @@ public struct LiveScreen: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Camera image")
+            .accessibilityIdentifier("cameraImage")
             .accessibilityHint(isInspectable ? "Double-tap to inspect the centre patch" : "")
             .accessibilityAction { if isInspectable { actions.inspect(grid.patchCount / 2 + grid.side / 2) } }
             if let symbol = cameraSymbol {
@@ -110,6 +126,9 @@ public struct LiveScreen: View {
             }
             .padding(.horizontal, Tokens.Space.m)
             .padding(.top, Tokens.Space.xs)
+            // Labels on glass over the image are instrument markings sized to the square; they stay at the default
+            // size and the level scale offers the large content viewer instead.
+            .dynamicTypeSize(...DynamicTypeSize.large)
         }
         .clipped()
         .accessibilityElement(children: .contain)
@@ -174,7 +193,11 @@ public struct LiveScreen: View {
         .padding(.horizontal, Tokens.Space.m)
         .padding(.top, Tokens.Space.m)
         .padding(.bottom, insets.bottom + Tokens.Space.m)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // Measured at its natural height, not squeezed by the space left under the image (SE, large text).
+        .frame(maxWidth: Tokens.Layout.panelMaxWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.surface.dark)
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline.dark).frame(height: Tokens.Instrument.hairline) }
     }
@@ -251,7 +274,7 @@ public struct LiveScreen: View {
 
     /// Quiet action leading, the one filled primary trailing in the accent (house-style visual 4).
     private func buttons(quiet: (String, () -> Void)?, primary: (String, () -> Void)) -> some View {
-        HStack(spacing: Tokens.Space.s) {
+        ActionRow {
             if let quiet {
                 Button(quiet.0, action: quiet.1)
                     .font(Tokens.TypeScale.headline)
@@ -259,9 +282,10 @@ public struct LiveScreen: View {
                     .frame(minHeight: Tokens.Control.minimumTapTarget)
                     .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
+        } primary: {
             PrimaryButton(title: primary.0, action: primary.1)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var rail: some View {

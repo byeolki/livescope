@@ -88,8 +88,9 @@ public struct CausalPanel: View {
             switch content.readout {
             case .computing:
                 ReadoutRow(title: "Model sees", classes: [], values: [], before: nil, emphasis: .primary)
-                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], before: nil, emphasis: .primary)
-                ReadoutRow(title: content.controlTitle, classes: [], values: [], before: nil, emphasis: .quiet)
+                // `before: []` draws the empty before-lines, so the rows are as tall as when the readout arrives.
+                ReadoutRow(title: "Without \(content.featureName)", classes: [], values: [], before: [], emphasis: .primary)
+                ReadoutRow(title: content.controlTitle, classes: [], values: [], before: [], emphasis: .quiet)
             case .ready(let classes, let rows):
                 ReadoutRow(title: "Model sees", classes: classes, values: rows[0], before: nil, emphasis: .primary)
                 ReadoutRow(title: "Without \(content.featureName)", classes: classes, values: rows[1], before: rows[0], emphasis: .primary)
@@ -129,6 +130,7 @@ public struct CausalPanel: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("causalHeader")
     }
 
     private var controlText: String {
@@ -161,7 +163,7 @@ struct ReadoutRow: View {
                     .font(Tokens.TypeScale.groupHeader)
                     .tracking(Tokens.TypeScale.monoTracking)
                     .foreground(emphasis == .primary ? Palette.primaryText : Palette.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer(minLength: Tokens.Space.xs)
                 if let baseline = before?.first, let top = values.first {
                     Text("Δ " + Self.changeText(top - baseline))
@@ -171,34 +173,42 @@ struct ReadoutRow: View {
                 }
             }
             ForEach(0..<Self.classCount, id: \.self) { index in
-                HStack(spacing: Tokens.Space.xs) {
-                    Text(index < classes.count ? classes[index] : " ")
-                        .font(Tokens.TypeScale.caption)
-                        .foreground(Palette.secondaryText)
-                        .lineLimit(1)
-                        .frame(width: 118, alignment: .leading)
+                // The class name has the full width (ImageNet names run to 30 characters), its value at the end
+                // of the line, and the before/after bars under it.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Space.xs) {
+                        Text(index < classes.count ? classes[index] : " ")
+                            .font(Tokens.TypeScale.caption)
+                            .foreground(Palette.secondaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: Tokens.Space.xs)
+                        // A space while computing keeps the line's height, so the panel (and the image above it) does
+                        // not jump when the readout arrives.
+                        Text(index < values.count ? String(format: "%.2f", values[index]) : " ")
+                            .font(Tokens.TypeScale.numeric)
+                            .foreground(Palette.primaryText)
+                    }
                     VStack(spacing: 2) {
                         if let before {
                             MeterLine(value: index < before.count ? Double(before[index]) : 0, fill: Palette.secondaryText.resolve(scheme).opacity(0.6), height: 1)
                         }
                         MeterLine(value: index < values.count ? Double(values[index]) : 0, fill: barColor, height: 3)
                     }
-                    Text(index < values.count ? String(format: "%.2f", values[index]) : "")
-                        .font(Tokens.TypeScale.numeric)
-                        .foreground(Palette.primaryText)
-                        .frame(width: 32, alignment: .trailing)
                 }
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("readoutRow")
     }
 
     private var barColor: Color {
         (emphasis == .primary ? Palette.primaryText : Palette.secondaryText).resolve(scheme)
     }
 
+    /// The change at the shown precision; a change that rounds to zero reads "+0.00", never "−0.00".
     static func changeText(_ delta: Float) -> String {
-        String(format: "%@%.2f", delta < 0 ? "−" : "+", abs(delta))
+        let shown = (delta * 100).rounded() / 100
+        return String(format: "%@%.2f", shown < 0 ? "−" : "+", abs(shown))
     }
 }
 

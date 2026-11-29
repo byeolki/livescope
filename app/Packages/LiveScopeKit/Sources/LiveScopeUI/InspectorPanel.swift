@@ -109,6 +109,7 @@ public struct InspectorPanel: View {
                     .foreground(Palette.secondaryText)
             }
             .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("inspectorHeader")
             .accessibilityLabel("Patch \(inspection.patch / inspection.gridSide + 1)·\(inspection.patch % inspection.gridSide + 1), \(subtitle)")
             Spacer()
             PrimaryButton(title: "Resume", action: onResume)
@@ -157,8 +158,7 @@ struct InspectorRowView: View {
         HStack(spacing: Tokens.Space.xs) {
             openButton
             // The row's two actions are sibling buttons: open S4, or ablate on this frozen frame (01 S2).
-            AblateButton(action: onAblate)
-                .accessibilityLabel("Ablate \(row.row.name)")
+            AblateButton(featureName: row.row.name, action: onAblate)
         }
     }
 
@@ -170,8 +170,10 @@ struct InspectorRowView: View {
                 }
                 VStack(alignment: .leading, spacing: Tokens.Space.xxs + 1) {
                     HStack(spacing: Tokens.Space.xxs + 2) {
+                        // Two lines before an ellipsis: narrow phones and larger text keep the whole label.
                         Text(row.row.name).font(Tokens.TypeScale.label)
-                            .foreground(row.row.isLabelShown ? Palette.primaryText : Palette.secondaryText).lineLimit(1)
+                            .foreground(row.row.isLabelShown ? Palette.primaryText : Palette.secondaryText).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Text(String(format: "%.2f", row.row.strength)).font(Tokens.TypeScale.numeric).foreground(Palette.secondaryText)
                     }

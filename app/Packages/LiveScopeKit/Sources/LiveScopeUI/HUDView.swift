@@ -20,7 +20,7 @@ struct HUDView: View {
         .padding(.horizontal, Tokens.Space.xxs + 2)
         .padding(.vertical, 2)
         .glassPanel(cornerRadius: 4)
-        .fixedSize()
+        .lineLimit(1)
         .accessibilityElement(children: .combine)
     }
 

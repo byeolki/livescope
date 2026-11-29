@@ -74,9 +74,9 @@ public struct FeatureDetailView: View {
                 bodyContent
                 ScrollView { bodyContent }
             }
-            HStack {
-                AblateButton(action: onAblate)
-                Spacer()
+            ActionRow {
+                AblateButton(featureName: detail.title, action: onAblate)
+            } primary: {
                 PrimaryButton(title: "Find in camera", systemImage: "scope", action: onFindInCamera)
             }
             .padding(.vertical, Tokens.Space.m)

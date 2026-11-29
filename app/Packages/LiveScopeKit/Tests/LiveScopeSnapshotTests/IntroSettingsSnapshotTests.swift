@@ -1,7 +1,8 @@
 import CoreGraphics
+import Foundation
 import LiveScopeCore
 import LiveScopeRender
-import LiveScopeUI
+@testable import LiveScopeUI
 import SwiftUI
 import Testing
 
@@ -47,6 +48,52 @@ struct IntroSettingsSnapshotTests {
         #expect(credits.contains { $0.contains("we make no representations or warranties regarding the license status of each image") })
         #expect(credits.contains { $0.contains("COCO") && $0.contains("no COCO image is shown or redistributed") })
         #expect(credits.contains { $0.contains("Qwen3-VL") })
+    }
+
+    static let sampleCredits = [
+        SamplePhotoCredit(
+            file: "1-dog.jpg", photo: "dog", imageID: "716c8c4a707a478a", author: "Fermented Thoughts",
+            authorURL: "https://www.flickr.com/people/fermentedthoughts/",
+            originalURL: "https://c3.staticflickr.com/5/4138/4944034504_6f250ea768_o.jpg", license: "CC BY 2.0",
+            licenseURL: "https://creativecommons.org/licenses/by/2.0/",
+            changes: "Cropped to a square, resized and shown with LiveScope's feature overlay."),
+        SamplePhotoCredit(
+            file: "2-car.jpg", photo: "car", imageID: "ea3ac8fd6e785008", author: "Autoviva", authorURL: "https://www.flickr.com/people/autovivacom/",
+            originalURL: "https://c1.staticflickr.com/6/5216/5536947549_88f45cb6fd_o.jpg", license: "CC BY 2.0",
+            licenseURL: "https://creativecommons.org/licenses/by/2.0/",
+            changes: "Cropped to a square, resized and shown with LiveScope's feature overlay."),
+    ]
+
+    @Test func `sample photo credits load from the bundled file, and none load without it`() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "sample-credits-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        #expect(SamplePhotoCredit.load(from: directory).isEmpty)
+        try JSONEncoder().encode(Self.sampleCredits).write(to: directory.appending(path: "attributions.json"))
+        let credits = SamplePhotoCredit.load(from: directory)
+        #expect(credits == Self.sampleCredits)
+        #expect(credits[0].text.contains("Fermented Thoughts (https://www.flickr.com/people/fermentedthoughts/)"))
+        #expect(credits[0].text.contains("CC BY 2.0") && credits[0].text.contains("modified:"))
+    }
+
+    /// About with the sample photos' credits, as S6 shows it below the fold when photos are bundled.
+    @Test func `About with sample photo credits matches its reference in light and dark`() throws {
+        let size = CGSize(width: Snapshot.phoneSize.width, height: 1500)
+        let view = AboutSection(about: Self.about, samplePhotoCredits: Self.sampleCredits, onShowPhotoCredits: {})
+            .padding(.horizontal, Tokens.Space.m)
+            .frame(width: size.width, height: size.height, alignment: .top)
+            .background(Palette.surface)
+        let withoutCredits = AboutSection(about: Self.about, onShowPhotoCredits: {})
+            .padding(.horizontal, Tokens.Space.m)
+            .frame(width: size.width, height: size.height, alignment: .top)
+        for scheme in [ColorScheme.light, .dark] {
+            let image = try Snapshot.render(view.environment(\.colorScheme, scheme), size: size, scheme: scheme, scale: LiveScreenSnapshotTests.referenceScale)
+            let bare = try Snapshot.render(withoutCredits, size: size, scheme: scheme, scale: LiveScreenSnapshotTests.referenceScale)
+            #expect(Snapshot.share(of: image, differingFrom: bare) > 0.01, "the credits are drawn")
+            #if os(iOS)
+            try Snapshot.assertMatches(image, named: "S6-about-samplePhotos-\(scheme == .dark ? "dark" : "light").png")
+            #endif
+        }
     }
 
     func check(_ view: some View, state: ScreenState) throws {
