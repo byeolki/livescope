@@ -41,6 +41,19 @@ It writes `demo-out/<photo>-coarse.png`, `-mid.png` and `-fine.png` and prints t
 folder. `livescope readout --set "$SET" --stats ... --images ... --out readout.json` gives the same readout as
 numbers through PyTorch and through the exported Core ML models.
 
+### Results and gallery
+
+`ml/results/` (numbers for the writeup and video, with their source files, and 3 figures) and `docs/gallery/`
+(the app's view of four Open Images photos, with credits) are generated from the release sets:
+
+```bash
+uv sync --group figures
+uv run livescope results --set 11="$ARTIFACTS/4addb00fe6ff" --set 10="$ARTIFACTS/0740cd2788a8" --out results
+uv run livescope gallery --set "$ARTIFACTS/4addb00fe6ff" --subset runs/subset.csv --ablate "dog=dog nose" \
+  --photo dog=.cache/oi-causal/716c8c4a707a478a.jpg --photo car=.cache/oi-causal/ea3ac8fd6e785008.jpg \
+  --photo forks=.cache/oi-causal/d03b9c37cc6ceda1.jpg --photo snail=.cache/oi-causal/ed9a50a23df2e446.jpg
+```
+
 ## Runbook: rental R1 (vast.ai RTX 5090)
 
 One budget-capped session (ADR-044, ADR-045): total project spend <= $7.00, so vast.ai credit never drops below
