@@ -24,10 +24,14 @@ def top_mass_feature(z: torch.Tensor, dense: torch.Tensor) -> int:
     return int(mass.argmax())
 
 
-def matched_control(f: int, mass: torch.Tensor, count: torch.Tensor, dense: torch.Tensor) -> int | None:
-    """Active, non-dense g != f with mass and active-patch count both within 0.5x-2x of f's, nearest on mass."""
+def matched_control(f: int, mass: torch.Tensor, count: torch.Tensor, dense: torch.Tensor,
+                    candidates: torch.Tensor | None = None) -> int | None:
+    """Active, non-dense g != f with mass and active-patch count both within 0.5x-2x of f's, nearest on mass.
+    `candidates` (bool mask) further restricts g, e.g. to unrelated labelled features for SC9b."""
     lo, hi = MATCH_RATIO
     ok = (mass > 0) & ~dense
+    if candidates is not None:
+        ok &= candidates
     ok &= (mass >= lo * mass[f]) & (mass <= hi * mass[f])
     ok &= (count >= lo * count[f]) & (count <= hi * count[f])
     ok[f] = False
@@ -52,11 +56,11 @@ class CausalBatch:
 
 
 def causal_batch(residual: torch.Tensor, z: torch.Tensor, decoder_raw: torch.Tensor, dense: torch.Tensor,
-                 seed: int = 0, feature: int | None = None) -> CausalBatch:
+                 seed: int = 0, feature: int | None = None, control_candidates: torch.Tensor | None = None) -> CausalBatch:
     """Builds the tail's batch-3 input for one image. residual [T, d], z [N, F], decoder_raw [F, d]."""
     f = top_mass_feature(z, dense) if feature is None else feature
     mass, count = z.sum(0), (z > 0).sum(0).float()
-    g = matched_control(f, mass, count, dense)
+    g = matched_control(f, mass, count, dense, control_candidates)
     ablated = ablate(residual, z[:, f], decoder_raw[f])
     if g is None:
         control = ablate(residual, z[:, f], random_direction(decoder_raw[f], seed))

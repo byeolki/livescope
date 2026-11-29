@@ -117,6 +117,8 @@ def add_stats_args(p: argparse.ArgumentParser) -> None:
                    help="only write the seeded 5,500-image CC BY 2.0 subset CSV (--out FILE) and exit")
     p.add_argument("--full", action="store_true", help="with --make-subset: every CC BY 2.0 image in the stats split")
     p.add_argument("--download", action="store_true", help="with --subset: fetch missing subset images into --images")
+    p.add_argument("--download-split", default="all", choices=("all", "stats", "causal"),
+                   help="with --download: which split of the subset to fetch (default all)")
     p.add_argument("--sae", help="SAE run or set directory")
     p.add_argument("--subset", help="Open Images subset CSV (uses --split)")
     p.add_argument("--split", default="stats", choices=("stats", "causal"))
@@ -143,7 +145,8 @@ def run_stats(args: argparse.Namespace) -> int:
         return 0
     if args.download:
         subset = openimages.read_subset_csv(Path(args.subset))
-        failures = openimages.download(subset.stats + subset.causal, Path(args.images), workers=args.workers)
+        records = {"all": subset.stats + subset.causal, "stats": subset.stats, "causal": subset.causal}[args.download_split]
+        failures = openimages.download(records, Path(args.images), workers=args.workers)
         print(f"downloaded subset; {len(failures)} failures")
         for failure in failures[:20]:
             print(f"  {failure}", file=sys.stderr)
@@ -319,7 +322,24 @@ def _analysis_setup(args: argparse.Namespace):
 def add_causal_args(p: argparse.ArgumentParser) -> None:
     add_analysis_args(p)
     p.add_argument("--out", required=True, help="causal.json path")
+    p.add_argument("--rule", default="attribution", choices=("attribution", "top-mass"),
+                   help="SC9 feature choice: attribution to p_c (ADR-047, default) or the R1 top-mass rule")
+    p.add_argument("--demo-features", help="SC9b: JSON list (or CSV with feature_id) of curated demo features")
+    p.add_argument("--sc9b-labels", help="SC9b: label directory (labels.json, scores.json) for related vs unrelated")
+    p.add_argument("--threshold", type=float, default=0.75, help="SC9b: confidence threshold for shown labels")
+    p.add_argument("--judge-vllm-python", help="SC9b: Python of the vLLM environment for the text judgement")
+    p.add_argument("--judge-model", help="SC9b: local VLM directory for the text judgement")
     p.set_defaults(split="causal")
+
+
+def _demo_features(path: Path) -> list[int]:
+    import csv
+    import json
+
+    if path.suffix == ".json":
+        return [int(f) for f in json.loads(path.read_text())]
+    with path.open(newline="") as f:
+        return [int(row["feature_id"]) for row in csv.DictReader(f) if row.get("feature_id")]
 
 
 def run_causal(args: argparse.Namespace) -> int:
@@ -331,20 +351,81 @@ def run_causal(args: argparse.Namespace) -> int:
     from livescope_ml.data.synsets import display_names
     from livescope_ml.frames import analyse
 
+    from livescope_ml.causal import TARGET_SHARE_SC9B, demo_feature_records
+
     sae, backbone, tail, images, table, device = _analysis_setup(args)
     decoder = sae.decoder_raw_space().detach().float().to(device)
     dense = torch.from_numpy(table.dense).to(device)
-    records = []
+    classes = display_names()
+    demo = _demo_features(Path(args.demo_features)) if args.demo_features else []
+    records, demo_records = [], []
     for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
-        with torch.no_grad():
-            record = image_causal_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, seed=i)
+        residual, z = frame.residual.to(device), frame.z.to(device)
+        record = image_causal_record(tail, residual, z, decoder, dense, seed=i, rule=args.rule)
         records.append({"image_id": frame.image_id, **record})
-    summary = summarise(records, display_names())
+        if demo:
+            demo_records += [{"image_id": frame.image_id, **r}
+                             for r in demo_feature_records(tail, residual, z, decoder, dense, demo, seed=i)]
+    summary = summarise(records, classes)
     summary["sae_id"] = Path(args.sae).name
-    Path(args.out).write_text(json.dumps({"summary": summary, "records": records}, indent=1) + "\n")
-    print(json.dumps({k: summary[k] for k in ("images", "control_available_rate", "share_feature_beats_control",
-                                               "margin", "pass")}, indent=1))
+    if args.rule == "attribution":
+        summary["caveat"] = ("f is chosen by its attribution to the predicted class (ADR-047), so SC9 tests whether a "
+                             "class-relevant feature matters more than a comparable one, not a randomly chosen feature")
+    result = {"summary": summary, "records": records}
+    if demo:
+        result["sc9b_demo"] = {"features": demo,
+                               "summary": summarise(demo_records, classes, TARGET_SHARE_SC9B, require_margin=False),
+                               "records": demo_records}
+    if args.sc9b_labels:
+        result["sc9b_related"] = _sc9b_related(args, sae, backbone, tail, images, table, device, decoder, dense, classes)
+    Path(args.out).write_text(json.dumps(result, indent=1) + "\n")
+    print(json.dumps({k: summary[k] for k in ("images", "rule", "control_available_rate",
+                                               "share_feature_beats_control", "margin", "pass")}, indent=1))
     return 0
+
+
+def _sc9b_related(args, sae, backbone, tail, images, table, device, decoder, dense, classes) -> dict:
+    """Two passes: collect (label, class) pairs per image, judge them once with the VLM, then ablate."""
+    import json
+
+    import torch
+
+    from livescope_ml.causal import TARGET_SHARE_SC9B, class_attribution, judge_pairs, related_record, summarise
+    from livescope_ml.frames import analyse
+    from livescope_ml.label.score import label_shown
+    from livescope_ml.label.vlm import SubprocessVLM
+
+    if not (args.judge_vllm_python and args.judge_model):
+        raise SystemExit("--sc9b-labels needs --judge-vllm-python and --judge-model")
+    label_dir = Path(args.sc9b_labels)
+    labels = json.loads((label_dir / "labels.json").read_text())["labels"]
+    scores = json.loads((label_dir / "scores.json").read_text())["scores"]
+    shown_ids = {int(f) for f, v in labels.items()
+                 if v["label"] and label_shown(scores.get(f, {}).get("confidence"), v.get("consistency"), args.threshold)}
+    shown = torch.zeros(sae.config.d_sae, dtype=torch.bool, device=device)
+    shown[list(shown_ids)] = True
+    pairs, per_image = [], []
+    for frame in analyse(backbone, sae, images, device, args.batch_size, args.workers):
+        z = frame.z.to(device)
+        c, _, _ = class_attribution(tail, frame.residual.to(device), z, decoder)
+        active = [int(f) for f in torch.nonzero((z.sum(0) > 0) & shown).flatten()]
+        per_image.append(c)
+        pairs += [(labels[str(f)]["label"], classes[c]) for f in active]
+    judge = SubprocessVLM(Path(args.judge_vllm_python), Path(args.judge_model), Path(args.out).with_suffix(".judge"))
+    verdicts = judge_pairs(judge, pairs)
+    records, skipped = [], 0
+    for i, frame in enumerate(analyse(backbone, sae, images, device, args.batch_size, args.workers)):
+        c = per_image[i]
+        related = lambda f, c=c: verdicts.get((labels[str(f)]["label"], classes[c]), False)  # noqa: E731
+        rec = related_record(tail, frame.residual.to(device), frame.z.to(device), decoder, dense, shown, related, seed=i)
+        if rec is None:
+            skipped += 1
+        else:
+            records.append({"image_id": frame.image_id, **rec})
+    summary = summarise(records, classes, TARGET_SHARE_SC9B, require_margin=False)
+    summary.update(skipped_images=skipped, judged_pairs=len(verdicts),
+                   related_pairs=sum(verdicts.values()))
+    return {"summary": summary, "records": records}
 
 
 def add_zoom_args(p: argparse.ArgumentParser) -> None:
