@@ -15,9 +15,11 @@ mkdir -p "$OUT"
 make_device() { # <name> <device type> -> UDID
   local udid
   udid=$(xcrun simctl create "LiveScope QA $1" "com.apple.CoreSimulator.SimDeviceType.$2" $RUNTIME) || return 1
-  xcrun simctl spawn $udid defaults write "Apple Global Domain" AppleLanguages -array en >/dev/null 2>&1
-  xcrun simctl spawn $udid defaults write "Apple Global Domain" AppleLocale en_US >/dev/null 2>&1
+  # English system UI (alerts, status bar date): set on the booted device, then boot it again.
   xcrun simctl boot $udid || return 1
+  xcrun simctl spawn $udid defaults write "Apple Global Domain" AppleLanguages -array en
+  xcrun simctl spawn $udid defaults write "Apple Global Domain" AppleLocale en_US
+  xcrun simctl shutdown $udid && xcrun simctl boot $udid || return 1
   xcrun simctl status_bar $udid override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
   xcrun simctl install $udid "$APP" || return 1
   # Warm the model cache once: the first load compiles the models for this device.
