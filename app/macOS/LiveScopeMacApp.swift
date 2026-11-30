@@ -3,7 +3,10 @@ import SwiftUI
 
 @main
 struct LiveScopeMacApp: App {
-    private let configuration: LaunchConfiguration = {
+    /// One view model for the process (the App is built once; views may be rebuilt).
+    @State private var model = LiveViewModel(configuration: Self.configuration)
+
+    private static let configuration: LaunchConfiguration = {
         var configuration = LaunchConfiguration.bundle(.main, arguments: ProcessInfo.processInfo.arguments, showsHUD: AppBuild.showsHUD)
         configuration.showsDebugCounters = AppBuild.isDebug
         return configuration
@@ -11,7 +14,7 @@ struct LiveScopeMacApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PhoneScaledLayout(designSize: PhoneWindow.minimumSize) { RootView(configuration: configuration) }
+            PhoneScaledLayout(designSize: PhoneWindow.minimumSize) { RootView(model: model) }
                 .frame(minWidth: PhoneWindow.minimumSize.width, minHeight: PhoneWindow.minimumSize.height)
                 .aspectRatio(PhoneWindow.minimumSize, contentMode: .fit)
         }

@@ -375,3 +375,61 @@ final class DemoSceneTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.25))
     }
 }
+
+/// Memory and performance soak (`docs/research/perf-proxy.md`): the live loop on the replayed sample photos at 30 fps,
+/// cycling through every level, the inspector, S5 frozen and live, the browser and the detail, for
+/// `LIVESCOPE_SOAK_SECONDS` (default 200; pass `TEST_RUNNER_LIVESCOPE_SOAK_SECONDS` to xcodebuild). The host script
+/// samples the app's memory and CPU meanwhile; this test only drives the app and checks it keeps responding.
+final class MemorySoakTests: XCTestCase {
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testSoak() {
+        let seconds = Double(ProcessInfo.processInfo.environment["LIVESCOPE_SOAK_SECONDS"] ?? "") ?? 200
+        let app = XCUIApplication()
+        app.launchArguments = ["-livescopeDemo", "-livescopeReplay", "30"]
+        app.launch()
+        XCTAssertTrue(railItems(app).firstMatch.waitForExistence(timeout: EndToEndTests.modelTimeout))
+        let start = Date()
+        var cycle = 0
+        func mark(_ step: String) { print(String(format: "SOAK|%.0f|%d|%@", Date().timeIntervalSince(start), cycle, step)) }
+        while Date().timeIntervalSince(start) < seconds {
+            cycle += 1
+            for offset in [0.17, 0.5, 0.83] {
+                levelControl(app).coordinate(withNormalizedOffset: CGVector(dx: offset, dy: 0.5)).tap()
+                sleep(2)
+            }
+            mark("levels")
+            tapDogNose(app)
+            XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 10))
+            sleep(2)
+            mark("inspector")
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ablate '")).firstMatch.tap()
+            XCTAssertTrue(app.buttons["Go live"].waitForExistence(timeout: 20))
+            sleep(3)
+            mark("ablation frozen")
+            app.buttons["Go live"].tap()
+            XCTAssertTrue(app.buttons["Freeze"].waitForExistence(timeout: 10))
+            sleep(6)
+            mark("ablation live")
+            app.buttons["Back"].tap()
+            if app.buttons["Resume"].waitForExistence(timeout: 2) { app.buttons["Resume"].tap() }
+            XCTAssertTrue(app.buttons["Browse features"].waitForExistence(timeout: 10))
+            app.buttons["Browse features"].tap()
+            XCTAssertTrue(app.textFields["Search labels"].waitForExistence(timeout: 10))
+            for _ in 0..<4 { app.swipeUp() }
+            mark("browser")
+            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS ' of patches'")).allElementsBoundByIndex.first { $0.isHittable }
+            row?.tap()
+            XCTAssertTrue(app.buttons["Find in camera"].waitForExistence(timeout: 10))
+            sleep(2)
+            mark("detail")
+            app.buttons["Close"].firstMatch.tap()
+            XCTAssertTrue(railItems(app).firstMatch.waitForExistence(timeout: 10))
+            sleep(2)
+        }
+        mark("done")
+    }
+}
