@@ -60,7 +60,13 @@ while true; do
     elif (( NOW >= 120 )) && [[ -z "$WARNED120" ]]; then
       xcrun simctl spawn $UDID notifyutil -p com.apple.system.lowmemory; WARNED120=1; EVENT="memory warning"
     elif (( NOW >= 190 )) && [[ -z "$LEAKED" ]]; then
-      leaks $PID > "$OUT/leaks.txt" 2>&1; LEAKED=1; EVENT="leaks"
+      # leaks suspends the app; if that lands mid-allocation it cannot enumerate a zone, so retry a few times.
+      for attempt in 1 2 3 4 5; do
+        leaks $PID > "$OUT/leaks.txt" 2>&1
+        grep -q "leaks for" "$OUT/leaks.txt" && break
+        sleep 3
+      done
+      LEAKED=1; EVENT="leaks"
     fi
     echo "$NOW,$PID,${FP:-},${CPU:-},$EVENT" >> "$OUT/samples.csv"
     [[ -n "$KILLED" ]] && break
