@@ -56,7 +56,7 @@ All numbers come from [`ml/results/results.md`](ml/results/results.md), which li
 | Mac encoder + top-k p50 (proxy) | 5.48 ms |
 | Pipeline on the Mac Neural Engine (proxy, 30 fps for 120 s) | frame 5.8 / 11.7 / 14.4 ms p50/p95/p99, 30 fps sustained (1 of 3,601 frames dropped); app memory peak 105 MB in the simulator |
 | Full Mac app, iPhone-like limits (device-like, not the device; 10 min at 30 fps, 1.0 GB cap) | frame 13.6 / 17.3 / 18.5 ms p50/p95/p99, 30.0 fps (1 of 17,906 frames dropped), memory peak 281 MB, no thermal warning |
-| iPhone 16 Pro latency and fps | estimate 8-12 ms per frame, 30 fps sustained; not yet measured on device ([perf-proxy](docs/research/perf-proxy.md)) |
+| iPhone 16 Pro latency and fps | estimate about 15-20 ms per frame in the full app, 30 fps sustained; not yet measured on device ([perf-proxy](docs/research/perf-proxy.md)) |
 | GPU cost (one RTX 5090 rental, training + labelling) | $2.13 |
 
 ## Run the pipeline

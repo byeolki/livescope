@@ -17,7 +17,7 @@ Artifacts: the real layer-11 set `4addb00fe6ff` (contract 2). Input: the 4 Open 
 |-|-|-|-|
 | Sustained analysis rate | 12 fps of 30 offered | 30.0 fps of 30 (1 frame dropped in 3601); saturates at 190 fps | 30 fps sustained |
 | Encoder p50 / p95 / p99 | 74-76 / ~78 / ~85 ms | 4.0 / 7.9 / 8.4 ms | 5-8 ms p50, about 15 ms p99 |
-| Whole frame (preprocess to rail) p50 / p95 / p99 | 81 / 85 / ~90 ms | 5.8 / 11.7 / 14.4 ms | 8-12 ms p50, under 25 ms p99 |
+| Whole frame (preprocess to rail) p50 / p95 / p99 | 81 / 85 / ~90 ms | 5.8 / 11.7 / 14.4 ms | pipeline alone 8-12 ms p50; full app with drawing about 15-20 ms p50, under 30 ms p99 (revised after D) |
 | S5 tail, batch 3, p50 / p95 / p99 | (live S5 only, see C) | 1.2 / 1.5 / 1.6 ms | 2-4 ms |
 | First model load in a fresh process | — | 2.0-2.6 s (same with the cache cleared); 70 ms when reloaded in-process | First launch 2-6 s (covered by "This happens once"); later launches well under 1 s |
 | Peak phys_footprint | 105 MB (all screens), 67 MB (live only) | — | 150-350 MB with the camera |
@@ -191,7 +191,7 @@ LIVESCOPE_PIPELINE_BENCH=1 LIVESCOPE_BENCH_UNITS=contract LIVESCOPE_BENCH_SECOND
   - The compute at 35 TOPS is well under a millisecond in theory. Measured on the Mac, it is about 4 ms, so the model does not reach peak (typical for transformers on the ANE).
   - Scaling the Mac's 4.0 ms p50 by the compute ratio (1.1x), and allowing 1.2-1.5x for lower bandwidth and the camera/render traffic that shares it, gives about **5-8 ms p50**. The p99 should be about 15 ms.
 - **CPU stages.** Top-k, preprocess, decode and rail together take about 1.6 ms p50 on the Mac. The A18 Pro's performance cores are slightly behind the M4's in single-thread speed, so expect about **2-3 ms**.
-- **Whole frame.** About **8-12 ms p50** against the 33 ms budget of a 30 fps camera. Expect 30 fps sustained with 3-4x headroom while the phone is cool.
+- **Whole frame.** The pipeline alone (B) scales to about **8-12 ms p50**. In the full app (D) the encoder shares the chip with Metal drawing and the UI and took 8 ms instead of 4 ms on the M4 Pro, for a 13.6 ms p50 frame; scaled the same way (1.1-1.5x), the full app on the iPhone should take about **15-20 ms p50, under 30 ms p99** (revised 2026-12-01 after D). That is still inside the 33 ms budget of a 30 fps camera: expect 30 fps sustained with about 1.6-2x headroom while the phone is cool.
   - Camera capture and Metal drawing are not in B and add some CPU and GPU load.
   - The app's thermal policy (`ThermalPolicy`) lowers the analysis rate at `serious` or `critical`. Reaching those within minutes is unlikely at this duty cycle (about a quarter of each frame on the ANE).
   - Long demos in a warm room should still be checked on the device.
