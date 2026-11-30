@@ -22,13 +22,17 @@ public struct ModelSet: @unchecked Sendable {
     }
 
     /// Loads and validates the three compiled models and the catalog.
-    /// - Parameter progress: called before each step starts.
+    /// - Parameters:
+    ///   - progress: called before each step starts.
+    ///   - computeUnits: per-role overrides for benchmarks; the app always uses the contract units (ADR-019).
     /// - Throws: `ContractError` for contract violations, or the Core ML / file error that stopped loading.
-    public static func load(from urls: ModelURLs, progress: @Sendable (Step) -> Void = { _ in }) async throws -> ModelSet {
+    public static func load(
+        from urls: ModelURLs, computeUnits: [ModelRole: MLComputeUnits] = [:], progress: @Sendable (Step) -> Void = { _ in }
+    ) async throws -> ModelSet {
         progress(.visionModel)
-        async let encoder = load(urls.encoder, role: .encoder)
-        async let topk = load(urls.topk, role: .topk)
-        async let tail = load(urls.tail, role: .tail)
+        async let encoder = load(urls.encoder, role: .encoder, units: computeUnits[.encoder])
+        async let topk = load(urls.topk, role: .topk, units: computeUnits[.topk])
+        async let tail = load(urls.tail, role: .tail, units: computeUnits[.tail])
         let models = try await (encoder, topk, tail)
         progress(.catalog)
         let bundle = try CatalogBundle.load(from: urls.catalogDirectory)
@@ -49,9 +53,9 @@ public struct ModelSet: @unchecked Sendable {
         return ModelSet(encoder: encoder, topk: topk, tail: tail, catalogBundle: catalogBundle, contract: contract)
     }
 
-    static func load(_ url: URL, role: ModelRole) async throws -> MLModel {
+    static func load(_ url: URL, role: ModelRole, units: MLComputeUnits? = nil) async throws -> MLModel {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = ModelComputeUnits.units(for: role)
+        configuration.computeUnits = units ?? ModelComputeUnits.units(for: role)
         return try await MLModel.load(contentsOf: url, configuration: configuration)
     }
 }
