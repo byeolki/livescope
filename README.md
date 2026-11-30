@@ -49,7 +49,8 @@ All numbers come from [`ml/results/results.md`](ml/results/results.md), which li
 | Top-1 agreement with SAE-reconstructed patches (COCO) | 81.6% |
 | Labels shown (passed held-out checks) | 1,244 |
 | Mac encoder + top-k p50 (proxy) | 5.48 ms |
-| iPhone 16 Pro latency and fps | device check pending |
+| Pipeline on the Mac Neural Engine (proxy, 30 fps for 120 s) | frame 5.8 / 11.7 / 14.4 ms p50/p95/p99, 30 fps sustained (1 of 3,601 frames dropped); app memory peak 105 MB in the simulator |
+| iPhone 16 Pro latency and fps | estimate 8-12 ms per frame, 30 fps sustained; not yet measured on device ([perf-proxy](docs/research/perf-proxy.md)) |
 | GPU cost (one RTX 5090 rental, training + labelling) | $2.13 |
 
 ## Run the pipeline

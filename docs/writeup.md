@@ -1,6 +1,6 @@
 # LiveScope: a live microscope for what a vision model sees
 
-Devpost writeup (Arbiter Hacks V1, General track). Demo video (2:08): https://youtu.be/xaV33zHHZf8. Every number below comes from [`ml/results/results.md`](../ml/results/results.md) and the files it links to, or from the spike and run reports in `docs/research/` and `docs/plans/`. Numbers that can only be measured on the iPhone are marked "device check pending".
+Devpost writeup (Arbiter Hacks V1, General track). Demo video (2:08): https://youtu.be/xaV33zHHZf8. Every number below comes from [`ml/results/results.md`](../ml/results/results.md) and the files it links to, or from the spike and run reports in `docs/research/` and `docs/plans/`. Numbers that can only be measured on the iPhone are proxies or estimates and say so; the method is in [`docs/research/perf-proxy.md`](research/perf-proxy.md).
 
 ## What it does
 
@@ -33,7 +33,8 @@ To our knowledge, LiveScope is the first public tool to run a vision-transformer
 | Zoom: Map changes between Coarse and Fine | 65.4% of covered patches |
 | SAE keeps the model's answer (top-1 agreement, COCO) | 81.6% |
 | Mac encoder + top-k (proxy) | 5.48 ms p50 |
-| iPhone 16 Pro latency and fps | device check pending |
+| Pipeline on the Mac Neural Engine (proxy, 30 fps for 120 s) | frame 5.8 / 11.7 / 14.4 ms p50/p95/p99, 30 fps sustained; app memory peak 105 MB in the simulator |
+| iPhone 16 Pro latency and fps | estimate 8-12 ms per frame, 30 fps sustained; not yet measured on device ([perf-proxy](research/perf-proxy.md)) |
 | iOS app size | 94.2 MB |
 
 Caveat: the causal check picks the feature with the largest attribution to the predicted class, so it shows that a class-relevant feature matters more than a comparable one; the effect sizes are the informative part.
