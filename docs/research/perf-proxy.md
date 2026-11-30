@@ -9,6 +9,7 @@ Artifacts: the real layer-11 set `4addb00fe6ff` (contract 2). Input: the 4 Open 
 | A. Memory under a cap | iOS Simulator, Release build | Mac CPU (the simulator has no Neural Engine) | App memory over time, memory warnings, leaks |
 | B. Latency and throughput | macOS, release build of the app's Swift pipeline | Neural Engine (`.cpuAndNeuralEngine`, and `.all`) | The closest proxy to the A18 Pro's Neural Engine |
 | C. Full app loop, CPU only | iOS Simulator, Release build | Mac CPU only | Worst-case floor; not a device number |
+| D. Device-like run of the native app | macOS, the shipping LiveScopeMac app (Release, team-signed), hidden | Neural Engine, as in the app | The whole app (models, rail, Metal frame, memory handling) for 10 min under phone-like constraints |
 
 ## Summary
 
@@ -113,6 +114,63 @@ LIVESCOPE_PIPELINE_BENCH=1 LIVESCOPE_BENCH_UNITS=contract LIVESCOPE_BENCH_SECOND
 
 - **App CPU:** about 102 % (one core busy with the encoder on the CPU).
 - This is the floor if the Neural Engine were unavailable. It is not what a device does: on the iPhone the encoder runs on the Neural Engine (B).
+
+## D. Device-like run of the native Mac app (2026-12-01)
+
+**A device-like environment, not the device.** The shipping LiveScopeMac app, which shares every line of `LiveScopeKit` with the iPhone app, runs for 10 minutes per condition on the M4 Pro under constraints that stand in for a phone.
+
+**Method.** `app/scripts/perf-mac.sh <app> <cap MB> <out> <normal|efficiency> 600 [arguments]`.
+- **Build.** Release, signed with the owner's team. `codesign --verify --deep --strict` must pass before every launch, and a failed launch is never retried. Every launch here was clean on the first try.
+- **Launch.** `open -g -j`: hidden, in the background, no window shown, no focus taken. The app runs `-livescopeReplay 30` (the four sample photos as a 30 fps camera feed). It never touches the camera (fixed in 209af7a).
+- **Memory cap.** macOS has no per-app jetsam limit. A watchdog samples phys_footprint (`footprint`) every 2 s and kills the app above the cap (1.0 GB, or 2.0 GB in run 4).
+- **Memory warnings** every 120 s by `notifyutil -p me.byeolki.livescope.qa.memorywarning`. The app handles it like UIKit's warning and macOS's memory-pressure source (9ba89cc). macOS drops `com.apple.system.lowmemory` unless root posts it, so the app never saw a warning before that fix.
+- **CPU.** `normal`, or `efficiency` (`taskpolicy -b -p <pid>`): Darwin's background band, which keeps the process on the efficiency cores and throttles its timers and I/O. This is harsher than anything a foreground iPhone app gets.
+- **Core ML cache.**
+  - Cold: run 1 was the app's first launch ever on this Mac, with an empty sandbox container, so there was no compiled Neural Engine plan (`~/Library/Containers/me.byeolki.livescope.mac/Data/Library/Caches/me.byeolki.livescope.mac/com.apple.e5rt.e5bundlecache`).
+  - Warm: runs 2-4 reuse that cache.
+  - The container is protected by macOS app-data protection, so a second cold run would need the cache removed by hand (in Finder). It was not cleared from the shell.
+- **Logging.** The app's `PERF` lines every 5 s, app CPU every 2 s (`ps`) and `pmset -g therm` every 60 s.
+- **Statistics.** Stage values are the median over the 5 s windows of each window's p50 / p95 / p99. "Worst p99" is the highest window p99. The first window, which includes model loading, is left out.
+
+**Results**
+
+| | 1. Cold cache, normal | 2. Warm, normal | 3. Warm, efficiency cores (`taskpolicy -b`) | 4. Warm, normal, `-livescopeTour 20` |
+|-|-|-|-|-|
+| Cap (watchdog) | 1.0 GB | 1.0 GB | 1.0 GB | 2.0 GB |
+| Sustained fps (of 30 offered) | 30.0 for the first 30 s, then about 14 (App Nap, see below) | **30.0** (min window 30.0) | 14.6 median (12.8-17.4) | 30.0 while live; lower in the frozen and sheet steps (where no frames are analysed by design) |
+| Frames analysed / delivered / dropped | 8876 / 17941 / 9065 | **17905 / 17906 / 1** | 8707 / 17907 / 9200 | 14411 / 18015 / 3607 (the frozen steps) |
+| First analysed frame after launch | about 1.8 s (55 of the first 150 frames dropped) | about 0.03 s (1 dropped) | 81 of 140 dropped in the first 5 s | about 0.03 s |
+| preprocess p50 / p95 / p99 ms | 1.4 / 2.9 / 4.8 | 1.3 / 2.0 / 2.2 | 1.4 / 3.4 / 5.0 | 1.4 / 2.0 / 2.4 |
+| encoder (Neural Engine) | 8.7 / 10.8 / 12.2 | 8.1 / 9.2 / 10.6 (worst p99 12.5) | 8.0 / 10.9 / 13.4 (worst p99 149) | 8.1 / 8.9 / 9.5 |
+| top-k (CPU) | 3.4 / 6.3 / 7.5 | 3.0 / 5.1 / 6.3 | 3.4 / 7.1 / 9.1 | 3.2 / 4.4 / 5.2 |
+| decode | 0.3 / 0.5 / 2.1 | 0.3 / 0.5 / 1.2 | 0.3 / 0.6 / 2.3 | 0.3 / 0.5 / 0.6 |
+| rail | 0.6 / 1.1 / 3.2 | 0.6 / 1.0 / 1.2 | 0.6 / 1.6 / 3.4 | 0.7 / 1.0 / 1.1 |
+| whole frame | 15.2 / 19.1 / 22.7 | **13.6 / 17.3 / 18.5** (worst p99 21.6) | 14.7 / 21.1 / 24.8 (worst p99 163) | 13.5 / 16.4 / 17.3 (worst p99 25.4) |
+| phys_footprint: steady / peak | 246 / 265 MB | 247 / 258 MB | 249 / 255 MB | 255-280 / **281 MB** |
+| Killed by the cap | no | no | no | no |
+| Memory warnings (each released crops; the app kept running) | 4 sent, none received (before 9ba89cc) | 4: 19 crops each | 4: 19 crops each | 4: 66, 36, 65 and 42 crops |
+| App CPU, median / p95 | 18 / 36 % | 33 / 46 % | 18 / 34 % | 33 / 47 % |
+| Thermal (`pmset -g therm`, every 60 s) | no warning recorded | no warning recorded | no warning recorded | no warning recorded |
+
+**Reading it**
+- **Steady state (run 2):** 30 fps for 10 minutes with 1 frame dropped in 17,906. A whole frame takes 13.6 ms p50 and 18.5 ms p99, half of the 33 ms budget.
+  - The encoder takes 8 ms here against 4 ms in B, because the app also draws the Metal frame and the UI and the encoder shares the machine with them.
+  - That is the closest number in this document to what the phone does in live use.
+- **Tour (run 4):** 30 automated screen changes: levels, inspector, S5 frozen and live, browser and detail. The tour adds no latency to the live frames.
+  - Memory peaks at 281 MB with the crop cache in use, and each warning released 36-66 crops.
+  - Footprint fell to about 90 MB while a frozen step held no live frame (100-120 s).
+  - Under the 2.0 GB cap, and under the 1.0 GB cap too, by a factor of 3.6.
+- **Cold vs warm:**
+  - The first launch built the Neural Engine plan and analysed its first frame about 1.8 s after launch; a warm launch did so within the first frame.
+  - The model stages after loading are the same (encoder p50 8.7 vs 8.1 ms).
+- **Efficiency cores (run 3):** about 15 fps of 30.
+  - The stage times barely move (whole frame 14.7 ms p50), so the loss is scheduling: the background band delays the replay timer and the hand-offs between stages.
+  - Its tail is long: a 163 ms worst p99 against 22 ms.
+  - A foreground iPhone app is never put in that band, so this is a stress bound, not a phone estimate. The app degrades smoothly: no crash, steady memory, newest-only frames.
+- **App Nap (run 1).** A hidden Mac app's timers are throttled after about 30 s, which halved run 1's rate. The camera keeps an app awake; the replay timer did not.
+  - Fixed in 498c953: replay now holds a `ProcessInfo` activity. Runs 2-4 ran with the fix.
+  - Run 1's model stage times and its first 30 s are still valid.
+- **Leaks** were not run in D; A covers them.
 
 ## iPhone 16 Pro estimate (**estimate, not measured on device**)
 
