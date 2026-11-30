@@ -34,6 +34,7 @@ To our knowledge, LiveScope is the first public tool to run a vision-transformer
 | SAE keeps the model's answer (top-1 agreement, COCO) | 81.6% |
 | Mac encoder + top-k (proxy) | 5.48 ms p50 |
 | Pipeline on the Mac Neural Engine (proxy, 30 fps for 120 s) | frame 5.8 / 11.7 / 14.4 ms p50/p95/p99, 30 fps sustained; app memory peak 105 MB in the simulator |
+| Full Mac app, iPhone-like limits (device-like, not the device; 10 min at 30 fps) | frame 13.6 / 17.3 / 18.5 ms p50/p95/p99, 30.0 fps, memory peak 281 MB, no thermal warning |
 | iPhone 16 Pro latency and fps | estimate 8-12 ms per frame, 30 fps sustained; not yet measured on device ([perf-proxy](research/perf-proxy.md)) |
 | iOS app size | 94.2 MB |
 
