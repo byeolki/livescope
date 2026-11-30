@@ -22,14 +22,22 @@ xcodebuild archive -project "$app_dir/LiveScope.xcodeproj" -scheme LiveScopeMac 
   ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= -quiet
 
 app="$out/LiveScopeMac.xcarchive/Products/Applications/LiveScopeMac.app"
+# Everything the app ships, sample photos and their credits included, comes from the build's resources; nothing is
+# added to the bundle from here on.
 "$app_dir/scripts/check-app-bundle.sh" "$app"
-codesign --verify --strict "$app"
-[[ -f "$app/Contents/Resources/SamplePhotos/attributions.json" ]] \
-  || { echo "error: sample photo credits missing from the app" >&2; exit 1; }
-codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "com.apple.security.device.camera" \
-  || { echo "error: camera entitlement missing from the signed app" >&2; exit 1; }
+[[ -f "$app/Contents/Resources/SamplePhotos/attributions.json" ]] || { echo "error: sample photo credits missing from the app" >&2; exit 1; }
+
+# Extended attributes (provenance, quarantine, Finder info) picked up from the sources become `._*` AppleDouble files
+# when zipped, and a bundle with files added after signing reads as "damaged" in Gatekeeper. Strip them, then sign
+# last with the flags and entitlements Xcode produced (ad hoc, no hardened runtime, sandbox + camera).
+find "$app" -exec xattr -c {} +  # per file: this macOS's xattr has no -r
+entitlements="$out/entitlements.plist"
+codesign -d --entitlements - --xml "$app" > "$entitlements" 2>/dev/null
+grep -q "com.apple.security.device.camera" "$entitlements" || { echo "error: camera entitlement missing from the archived app" >&2; exit 1; }
+codesign --force --deep --sign - --entitlements "$entitlements" --timestamp=none "$app"
+codesign --verify --deep --strict -vv "$app"
 
 zip="$out/LiveScope-mac-$(cat "$app_dir/Artifacts/SOURCE" | sed -E 's#.*/([^/ ]+).*#\1#').zip"
-ditto -c -k --keepParent "$app" "$zip"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
+"$app_dir/scripts/verify-mac-zip.sh" "$zip"
 echo "app $(du -sh "$app" | cut -f1), zip $(du -h "$zip" | cut -f1): $zip"
-echo "signature: $(codesign -dv "$app" 2>&1 | grep -E '^Signature' || true)"
