@@ -1,7 +1,7 @@
 # Report: livescope-w4-ship (preparation only)
 
 - Date: 2026-11-29. Author: conductor.
-- Status: **prepared, nothing executed.** Every step in section 4 waits for the owner's explicit yes. Nothing has been uploaded, released, made public or submitted.
+- Status: **submitted** (2026-11-30 KST). Every publishing step ran after the owner's explicit yes; see section 5.
 
 ## 1. GitHub Release draft
 
@@ -55,3 +55,20 @@ Not in the release: training data, activations, `ml/runs/`, owner photos. The re
 4. Create the GitHub Release with the two assets (conductor can run `gh release create` after the yes).
 5. Make the repository public.
 6. Submit on Devpost with the text above.
+
+## 5. Execution record (T6 acceptance)
+
+All steps below ran with the owner's explicit approval on 2026-11-30 KST.
+
+| Step | Result |
+|-|-|
+| Final merge and secrets scan | QA batch merged into `main`; full-history scan (167 commits): 0 secret-pattern hits, 0 key/certificate/profile/signing files, no blob over 5 MB. Owner kept the history as is (checklist item 2) and the Open Images gallery (item 7). |
+| Release Mac zip | Rebuilt with `app/scripts/package-mac.sh`, which now runs `fetch-sample-photos.sh`; the 4 Open Images sample photos and their credits are in the app and shown in About (item 9). |
+| GitHub Release | https://github.com/byeolki/livescope/releases/tag/v1.0.0 (tag v1.0.0 = 6d2b5d7): `livescope-layer11-4addb00fe6ff.zip` (97.4 MB), `LiveScope-mac-4addb00fe6ff.zip` (75.9 MB). |
+| Demo video | https://youtu.be/xaV33zHHZf8 (YouTube, unlisted, 2:08, uploaded by the owner's Aside session); linked in the README and `docs/writeup.md`. |
+| Repository public | https://github.com/byeolki/livescope, PUBLIC; anonymous checks: repo page 200, release page 200, Mac zip downloadable. Licence MIT. |
+| Devpost submission | https://devpost.com/software/livescope, submitted to Arbiter Hacks V1 on 2026-11-30 KST by the owner: General track noted at the top of the story, the video link, the repo link, 13 built-with tags, 6 gallery images with captions. Editable until 2026-12-21 14:00 KST. |
+
+Remaining owner items before the deadline:
+1. Real-device check on the iPhone 16 Pro (latency, fps, rail stability, haptics, VoiceOver); results go into README, writeup and Devpost.
+2. Optional real-device video to replace v1 (the conductor re-renders from the Remotion project with the new takes).

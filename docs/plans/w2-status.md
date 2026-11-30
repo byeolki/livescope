@@ -59,3 +59,10 @@ Suites: 109 kit + 19 snapshot tests pass on macOS and the iOS Simulator.
 - w3-app T1 (ablation, control, CausalEngine), T2 (S5), T3 (S0, S6), T5 (accessibility, size, contact sheets) done: SC10 allowlist empty, SC11 Release 94.2 MB; 129 + 29 tests pass. T1 readout matches the Core ML reference within 0.02 once the same input file is used.
 - Not merged yet: `work/ml` up to b859996, `work/app` up to 012c34f (needs the owner's approval).
 - Still the owner's: 12/2 device install (one command) and photos with expected classes; 12/5 SC5 review; 12/10 labelled review; second-Mac zip check; w3-app T4 tuning data and the 12/17 reinstall.
+
+## Submission (2026-11-30)
+- Submitted: https://devpost.com/software/livescope (Arbiter Hacks V1, General track; editable until 2026-12-21 14:00 KST).
+- Public repo https://github.com/byeolki/livescope (main 6d2b5d7 at submission), release v1.0.0 with the model set and the Mac zip, video https://youtu.be/xaV33zHHZf8 (unlisted, 2:08).
+- Details: `docs/plans/livescope-w4-ship.report.md` section 5.
+- Remaining (owner): real-device check; optional real-device video to replace v1 before the deadline.
+
