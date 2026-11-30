@@ -3,7 +3,10 @@ import SwiftUI
 
 @main
 struct LiveScopeApp: App {
-    private let configuration: LaunchConfiguration = {
+    /// One view model for the process (the App is built once; views may be rebuilt).
+    @State private var model = LiveViewModel(configuration: Self.configuration)
+
+    private static let configuration: LaunchConfiguration = {
         var configuration = LaunchConfiguration.bundle(.main, arguments: ProcessInfo.processInfo.arguments, showsHUD: AppBuild.showsHUD)
         configuration.showsDebugCounters = AppBuild.isDebug
         return configuration
@@ -11,7 +14,7 @@ struct LiveScopeApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(configuration: configuration)
+            RootView(model: model)
         }
     }
 }

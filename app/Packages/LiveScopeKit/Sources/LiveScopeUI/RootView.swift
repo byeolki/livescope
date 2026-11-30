@@ -2,12 +2,14 @@ import SwiftUI
 
 /// Root of the phone layout shared by the iOS app and the Mac window.
 public struct RootView: View {
-    @State private var model: LiveViewModel
+    let model: LiveViewModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
-    public init(configuration: LaunchConfiguration) {
-        _model = State(initialValue: LiveViewModel(configuration: configuration))
+    /// - Parameter model: the app's one view model. The app owns it: SwiftUI may build this view more than once, and
+    ///   a view model made here each time kept a second renderer and its observers alive (QA perf proxy).
+    public init(model: LiveViewModel) {
+        self.model = model
     }
 
     public var body: some View {
