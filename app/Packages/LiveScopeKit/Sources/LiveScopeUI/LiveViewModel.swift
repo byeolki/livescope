@@ -216,7 +216,8 @@ public final class LiveViewModel {
     }
 
     public func resume() {
-        guard configuration.launchState == nil, wantsCamera else { return }
+        // A replayed feed stands in for the camera: becoming active must not start it, or prompt for access on a Mac.
+        guard configuration.launchState == nil, wantsCamera, replay == nil else { return }
         Task { await camera.start() }
     }
 
