@@ -25,6 +25,8 @@ public struct LaunchConfiguration: Sendable {
     public var resetsSettings = false
     /// From `-livescopeDemo` (demo footage): default settings with the debug HUD off.
     public var isDemoFootage = false
+    /// From `-livescopeReplay <fps>` (QA and performance runs): the sample photos replayed as a live camera feed.
+    public var replayFramesPerSecond: Double?
 
     public init(
         modelURLs: ModelURLs, samplePhotoURLs: [URL], fixtureAnalysisURL: URL?, fixtureCatalogDirectory: URL?, showsHUD: Bool,
@@ -62,6 +64,10 @@ public struct LaunchConfiguration: Sendable {
         if !photos.isEmpty { configuration.samplePhotoCredits = SamplePhotoCredit.load(from: resources.appending(path: "SamplePhotos")) }
         configuration.fault = LaunchFault(arguments: arguments)
         configuration.isDemoFootage = arguments.contains("-livescopeDemo")
+        if let index = arguments.firstIndex(of: "-livescopeReplay"), arguments.indices.contains(index + 1),
+           let fps = Double(arguments[index + 1]), fps > 0 {
+            configuration.replayFramesPerSecond = fps
+        }
         configuration.resetsSettings = arguments.contains("-livescopeResetSettings") || configuration.isDemoFootage
         let missing = resources.appending(path: "missing-for-qa")
         switch configuration.fault {

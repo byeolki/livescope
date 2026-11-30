@@ -25,6 +25,9 @@ public final class LiveViewModel {
     private static let settingsKey = "livescope.settings"
 
     private static let logger = Logger(subsystem: "me.byeolki.livescope", category: "live")
+    /// Performance lines (`-livescopeReplay`) and memory-warning releases, read by the QA scripts with `log stream`.
+    private static let perfLogger = Logger(subsystem: "me.byeolki.livescope", category: "perf")
+    private static let perfInterval = 5.0
     private static let hudInterval: Double = 0.5
     /// SwiftUI-visible rail updates at most 10 Hz (05 section 3); the renderer gets every output.
     private static let railInterval: Double = 0.1
@@ -38,6 +41,11 @@ public final class LiveViewModel {
     private var models: ModelSet?
     private var engine: FeatureEngine<ModelFrameAnalyser>?
     private var frameLoop: Task<Void, Never>?
+    private var hasStarted = false
+    private var replay: ReplaySource?
+    private var perfWindow: PerfWindow?
+    private var deliveredAtWindowStart = 0
+    private var memoryWarnings: MemoryWarnings?
     private var statusLoop: Task<Void, Never>?
     private var thermalLoop: Task<Void, Never>?
     private var loadTask: Task<Void, Never>?
@@ -81,6 +89,7 @@ public final class LiveViewModel {
             renderer = nil
         }
         if let renderer { frame = .live(renderer) }
+        memoryWarnings = MemoryWarnings { [weak self] in self?.releaseCaches() }
         content.samplePhotos = configuration.samplePhotoURLs.compactMap { ImageBuffers.thumbnail(contentsOf: $0, maxPixelSize: Self.sampleThumbnailPixels) }
     }
 
@@ -88,11 +97,18 @@ public final class LiveViewModel {
 
     /// Starts model loading at launch (before Start is pressed) and the camera if access was already granted.
     public func start() {
+        // A rebuilt view can run its `.task` again; the app starts once.
+        guard !hasStarted else { return }
+        hasStarted = true
         if let state = configuration.launchState {
             showFixture(state)
             return
         }
         loadModels()
+        if let fps = configuration.replayFramesPerSecond {
+            startReplay(framesPerSecond: fps)
+            return
+        }
         if let scenario = configuration.scenario {
             pendingScenario = scenario
             content.level = scenario.level
@@ -250,6 +266,47 @@ public final class LiveViewModel {
         }
     }
 
+    /// QA and performance runs: the sample photos as a live camera feed at `framesPerSecond`, with a perf log line
+    /// every `perfInterval` seconds.
+    private func startReplay(framesPerSecond: Double) {
+        markIntroSeen()
+        wantsCamera = true
+        observeThermalState()
+        if models != nil { content.phase = .live }
+        let source = ReplaySource(photoURLs: configuration.samplePhotoURLs, framesPerSecond: framesPerSecond)
+        replay = source
+        perfWindow = PerfWindow(start: ProcessInfo.processInfo.systemUptime)
+        startFrameLoop(source: source)
+        Task { await source.start() }
+    }
+
+    /// Memory warning: drop what can be rebuilt (decoded crops, the intro still) and keep the frame and S5 state.
+    private func releaseCaches() {
+        let crops = presenter?.images.purge() ?? 0
+        if content.phase != .intro { introStill = nil }
+        Self.perfLogger.notice("MEMORY warning: released \(crops, privacy: .public) decoded crops; phase \(String(describing: self.content.phase), privacy: .public)")
+    }
+
+    /// Records one analysed frame's stages and logs a summary line when the window is full.
+    private func recordPerf(_ timings: StageTimings, railMilliseconds: Double, frameMilliseconds: Double) {
+        guard var window = perfWindow else { return }
+        window.record("preprocess", milliseconds: timings.preprocess)
+        window.record("encoder", milliseconds: timings.encoder)
+        window.record("topk", milliseconds: timings.topk)
+        window.record("decode", milliseconds: timings.decode)
+        window.record("rail", milliseconds: railMilliseconds)
+        window.record("frame", milliseconds: frameMilliseconds)
+        window.frameAnalysed()
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - window.start >= Self.perfInterval {
+            let delivered = replay?.deliveredCount ?? 0
+            Self.perfLogger.notice("PERF \(window.summary(at: now, delivered: delivered - self.deliveredAtWindowStart), privacy: .public)")
+            deliveredAtWindowStart = delivered
+            window = PerfWindow(start: now)
+        }
+        perfWindow = window
+    }
+
     private func enterSampleMode() {
         markIntroSeen()
         wantsCamera = false
@@ -390,7 +447,12 @@ public final class LiveViewModel {
         let choice = controlHold.choice(for: causal.feature, at: time) { pickControl(for: causal.feature, in: analysis) }
         guard let request = causalRequest(causal.feature, control: choice, in: analysis) else { return }
         do {
+            let tailStart = ContinuousClock.now
             guard let readout = try await causalEngine.readoutIfIdle(request) else { return }
+            if var window = perfWindow {
+                window.record("tail", milliseconds: tailStart.duration(to: .now).milliseconds)
+                perfWindow = window
+            }
             causalDisplay.update(readout, at: time)
             setCausalReadout(.ready(classes: causalDisplay.classes.map { causalEngine.classes[$0] }, rows: causalDisplay.rows), control: choice)
         } catch {
@@ -583,6 +645,7 @@ public final class LiveViewModel {
             renderer?.render(FrameContent(pixelBuffer: captured.pixelBuffer, isMirrored: captured.isMirroredForDisplay))
             return
         }
+        let handleStart = ContinuousClock.now
         guard let output = await engine.process(captured), content.inspection == nil else { return }
         // A sample photo is one still: rank it afresh, so the rail depends only on the photo and the level.
         if content.phase == .sampleMode {
@@ -594,9 +657,11 @@ public final class LiveViewModel {
         latestAnalysis = analysis
         latestFrame = output.frame
         content.isMirrored = output.frame.isMirroredForDisplay
+        let railStart = ContinuousClock.now
         let overlay = presenter.update(
             frame: analysis.frame, side: models.contract.grid.side, at: output.frame.timestamp,
             spotlightFeature: content.spotlightFeature, column: { analysis.column($0) })
+        let railMilliseconds = railStart.duration(to: .now).milliseconds
         updateCallout(overlay.spotlight)
         renderer?.render(FrameContent(
             pixelBuffer: output.frame.pixelBuffer, isMirrored: output.frame.isMirroredForDisplay,
@@ -606,6 +671,7 @@ public final class LiveViewModel {
         self.presenter = presenter
         updateHUD(output.statistics)
         if content.causal?.mode == .live { await liveReadout(analysis, at: output.frame.timestamp) }
+        recordPerf(analysis.timings, railMilliseconds: railMilliseconds, frameMilliseconds: handleStart.duration(to: .now).milliseconds)
         if let scenario = pendingScenario {
             pendingScenario = nil
             applyScenario(scenario)

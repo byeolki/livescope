@@ -116,7 +116,8 @@ public struct FrameAnalyzer: Sendable {
     }
 }
 
-extension Duration {
+public extension Duration {
+    /// The duration in milliseconds, for stage timings and perf logs.
     var milliseconds: Double {
         let (seconds, attoseconds) = components
         return Double(seconds) * 1000 + Double(attoseconds) / 1e15
