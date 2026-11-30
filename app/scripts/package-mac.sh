@@ -4,12 +4,16 @@
 # needs no keychain identity. Keeps the sandbox and camera entitlements. Never launches the app.
 # arm64 only, for every target in the archive (05 section 10: Apple-silicon Macs; Float16 does not exist on Intel).
 #
+# Bundles the 4 Open Images sample photos and their attributions.json via fetch-sample-photos.sh.
+#
 # Usage: scripts/package-mac.sh [--stub | <artifact-set>]   (default: the set already in app/Artifacts)
 set -euo pipefail
 
 app_dir="$(cd "$(dirname "$0")/.." && pwd)"
 out="$app_dir/build/mac-release"
 if [[ $# -gt 0 ]]; then "$app_dir/scripts/fetch-artifacts.sh" "$1"; fi
+# The release ships sample mode for judges without a webcam; About credits each photo (CC BY 2.0).
+"$app_dir/scripts/fetch-sample-photos.sh"
 
 rm -rf "$out"
 mkdir -p "$out"
@@ -20,6 +24,8 @@ xcodebuild archive -project "$app_dir/LiveScope.xcodeproj" -scheme LiveScopeMac 
 app="$out/LiveScopeMac.xcarchive/Products/Applications/LiveScopeMac.app"
 "$app_dir/scripts/check-app-bundle.sh" "$app"
 codesign --verify --strict "$app"
+[[ -f "$app/Contents/Resources/SamplePhotos/attributions.json" ]] \
+  || { echo "error: sample photo credits missing from the app" >&2; exit 1; }
 codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q "com.apple.security.device.camera" \
   || { echo "error: camera entitlement missing from the signed app" >&2; exit 1; }
 

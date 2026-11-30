@@ -13,7 +13,7 @@ Tag `v1.0.0-rc1` on the merged `main` commit (filled in when the owner says go).
 > LiveScope runs DINOv2 ViT-S/14 with a Matryoshka BatchTopK sparse autoencoder (8,192 features, trained by us) live on an iPhone camera, with coarse-to-fine zoom and an on-device causal check. This release holds the model set for layer 11 (`4addb00fe6ff`, contract 2) and an unsigned Mac build.
 >
 > - `livescope-layer11-4addb00fe6ff.zip`: Core ML encoder, top-k and tail models, `sae.safetensors`, `config.json`, metrics, and the labelled feature catalog (Open Images CC BY 2.0 crops with per-image attribution in `FeatureCatalog/attributions.json`). Unpack to `artifacts/4addb00fe6ff/`.
-> - `LiveScope-mac-4addb00fe6ff.zip`: Mac app (Apple silicon, macOS 14+), not notarised. Right-click > Open, or `xattr -dr com.apple.quarantine LiveScope.app`.
+> - `LiveScope-mac-4addb00fe6ff.zip`: Mac app (Apple silicon, macOS 14+), ad-hoc signed, not notarised, with the four Open Images sample photos credited in About. Right-click `LiveScopeMac.app` > Open, or `xattr -dr com.apple.quarantine LiveScopeMac.app`.
 >
 > Results and sources: `ml/results/results.md`. Licences and attribution: README. Google makes no representations or warranties regarding the license status of each Open Images image.
 

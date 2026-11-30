@@ -5,7 +5,7 @@
 #
 # Usage: scripts/fetch-sample-photos.sh [--remove]
 #   LIVESCOPE_SAMPLE_PHOTO_DIR  folder holding <image id>.jpg (default: the ml worktree's ml/.cache/oi-causal)
-#   LIVESCOPE_ATTRIBUTION       ATTRIBUTION.md (default: docs/gallery/ATTRIBUTION.md on the work/ml branch)
+#   LIVESCOPE_ATTRIBUTION       ATTRIBUTION.md (default: docs/gallery/ATTRIBUTION.md in this checkout, else on work/ml)
 set -euo pipefail
 
 app_dir="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +22,8 @@ attribution="$(mktemp)"
 trap 'rm -f "$attribution"' EXIT
 if [[ -n "${LIVESCOPE_ATTRIBUTION:-}" ]]; then
   cp "$LIVESCOPE_ATTRIBUTION" "$attribution"
+elif [[ -f "$app_dir/../docs/gallery/ATTRIBUTION.md" ]]; then
+  cp "$app_dir/../docs/gallery/ATTRIBUTION.md" "$attribution"
 else
   git -C "$ml_worktree" show work/ml:docs/gallery/ATTRIBUTION.md > "$attribution"
 fi

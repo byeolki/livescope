@@ -1,6 +1,6 @@
 # LiveScope: a live microscope for what a vision model sees
 
-Devpost writeup (Arbiter Hacks V1, General track). Every number below comes from [`ml/results/results.md`](../ml/results/results.md) and the files it links to, or from the spike and run reports in `docs/research/` and `docs/plans/`. Numbers that can only be measured on the iPhone are marked "device check pending".
+Devpost writeup (Arbiter Hacks V1, General track). Demo video (2:08): https://youtu.be/xaV33zHHZf8. Every number below comes from [`ml/results/results.md`](../ml/results/results.md) and the files it links to, or from the spike and run reports in `docs/research/` and `docs/plans/`. Numbers that can only be measured on the iPhone are marked "device check pending".
 
 ## What it does
 
