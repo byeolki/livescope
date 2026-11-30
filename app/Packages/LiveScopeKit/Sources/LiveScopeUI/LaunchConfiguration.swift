@@ -27,6 +27,9 @@ public struct LaunchConfiguration: Sendable {
     public var isDemoFootage = false
     /// From `-livescopeReplay <fps>` (QA and performance runs): the sample photos replayed as a live camera feed.
     public var replayFramesPerSecond: Double?
+    /// From `-livescopeTour <seconds>` (performance runs): the app walks itself through every screen, one step per
+    /// interval, so a run covers levels, inspector, S5 frozen and live, browser and detail without UI automation.
+    public var tourStepSeconds: Double?
 
     public init(
         modelURLs: ModelURLs, samplePhotoURLs: [URL], fixtureAnalysisURL: URL?, fixtureCatalogDirectory: URL?, showsHUD: Bool,
@@ -67,6 +70,10 @@ public struct LaunchConfiguration: Sendable {
         if let index = arguments.firstIndex(of: "-livescopeReplay"), arguments.indices.contains(index + 1),
            let fps = Double(arguments[index + 1]), fps > 0 {
             configuration.replayFramesPerSecond = fps
+        }
+        if let index = arguments.firstIndex(of: "-livescopeTour"), arguments.indices.contains(index + 1),
+           let seconds = Double(arguments[index + 1]), seconds > 0 {
+            configuration.tourStepSeconds = seconds
         }
         configuration.resetsSettings = arguments.contains("-livescopeResetSettings") || configuration.isDemoFootage
         let missing = resources.appending(path: "missing-for-qa")

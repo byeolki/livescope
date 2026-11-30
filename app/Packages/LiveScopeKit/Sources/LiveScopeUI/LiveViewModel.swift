@@ -43,6 +43,7 @@ public final class LiveViewModel {
     private var frameLoop: Task<Void, Never>?
     private var hasStarted = false
     private var replay: ReplaySource?
+    private var tour: Task<Void, Never>?
     private var perfWindow: PerfWindow?
     private var deliveredAtWindowStart = 0
     private var memoryWarnings: MemoryWarnings?
@@ -278,6 +279,52 @@ public final class LiveViewModel {
         perfWindow = PerfWindow(start: ProcessInfo.processInfo.systemUptime)
         startFrameLoop(source: source)
         Task { await source.start() }
+        if let seconds = configuration.tourStepSeconds { startTour(stepSeconds: seconds) }
+    }
+
+    /// The tour's steps, in order: every screen and the transitions between them, then again.
+    private enum TourStep: String, CaseIterable {
+        case coarse, mid, fine, inspect, ablateFrozen, goLive, back, resume, browser, detail, close
+    }
+
+    /// Performance runs (`-livescopeTour`): walks every screen on the live feed, one step per `stepSeconds`, through
+    /// the same actions a person uses, so a long run measures all of them without UI automation.
+    private func startTour(stepSeconds: Double) {
+        tour = Task { [weak self] in
+            var index = 0
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(stepSeconds))
+                } catch {
+                    return // cancelled
+                }
+                guard let self else { return }
+                let step = TourStep.allCases[index % TourStep.allCases.count]
+                self.perform(step)
+                index += 1
+            }
+        }
+    }
+
+    private func perform(_ step: TourStep) {
+        guard let analysis = latestAnalysis, let catalog else { return }
+        switch step {
+        case .coarse: setLevel(.coarse)
+        case .mid: setLevel(.mid)
+        case .fine: setLevel(.fine)
+        case .inspect: inspect(busiestPatch(in: analysis, catalog: catalog))
+        case .ablateFrozen:
+            if let feature = content.rail.compactMap({ $0 }).max(by: { $0.strength < $1.strength })?.feature { openCausal(feature) }
+        case .goLive: if content.causal?.mode == .frozen { toggleCausalMode() }
+        case .back: if content.causal != nil { closeCausal() }
+        case .resume: if content.inspection != nil { resumeLive() }
+        case .browser: sheet = .browser
+        case .detail:
+            let labelled = analysis.featureMax.indices.filter { catalog.features[$0].labelShown && analysis.featureMax[$0] > 0 }
+            if let feature = labelled.max(by: { analysis.featureMax[$0] < analysis.featureMax[$1] }) { sheet = .detail(feature) }
+        case .close: sheet = nil
+        }
+        Self.perfLogger.notice("TOUR \(step.rawValue, privacy: .public)")
     }
 
     /// Memory warning: drop what can be rebuilt (decoded crops, the intro still) and keep the frame and S5 state.
