@@ -43,6 +43,8 @@ public final class LiveViewModel {
     private var frameLoop: Task<Void, Never>?
     private var hasStarted = false
     private var replay: ReplaySource?
+    /// Keeps App Nap from throttling a hidden Mac app's replay timer; a camera session keeps the app awake on its own.
+    private var replayActivity: (any NSObjectProtocol)?
     private var tour: Task<Void, Never>?
     private var perfWindow: PerfWindow?
     private var deliveredAtWindowStart = 0
@@ -277,6 +279,8 @@ public final class LiveViewModel {
         if models != nil { content.phase = .live }
         let source = ReplaySource(photoURLs: configuration.samplePhotoURLs, framesPerSecond: framesPerSecond)
         replay = source
+        replayActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical], reason: "replaying the sample photos as a live feed")
         perfWindow = PerfWindow(start: ProcessInfo.processInfo.systemUptime)
         startFrameLoop(source: source)
         Task { await source.start() }
